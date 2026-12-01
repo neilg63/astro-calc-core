@@ -1,6 +1,6 @@
 [package]
 name = "astro-calc-core"
-version = "0.2.4"
+version = "0.2.5"
 description = "Pure-Rust ephemeris core: planetary positions, angles, ayanamshas, rise/set and stations from JPL data"
 edition = "2024"
 license = "MIT OR Apache-2.0"
@@ -40,7 +40,7 @@ parallel = ["dep:rayon"]
 aspect360 = "0.1.9"
 chrono = "0.4"
 julian_day_converter = "0.4.6"
-fuzzy-datetime = "0.1.5"
+fuzzy-datetime = "0.1.6"
 serde = { version = "1", features = ["derive"], optional = true }
 thiserror = "2"
 memmap2 = { version = "0.9", optional = true }

@@ -33,6 +33,7 @@ pub mod indian_time;
 pub mod ingress;
 pub mod math;
 pub mod models;
+pub mod paired;
 pub mod pheno;
 pub mod position;
 pub mod rise_set;
@@ -59,6 +60,7 @@ pub use houses::{Angles, GauquelinSectors, HouseSystem, Houses, angles, ascendan
 pub use indian_time::{IndianDay, SolarDayKind};
 pub use ingress::{LongitudeCrossing, LongitudeStay};
 pub use models::DeltaTModel;
+pub use paired::PairedMidpoint;
 pub use pheno::{Phenomena, hg_magnitude, hg_parameters};
 pub use position::{BodyJdPos, BodyLng, BodyPos, BodyPosEqu, BodyPosExt, BodyPosHor, BodyPosSet, BodyPosition, CoordSystem, Perspective};
 pub use rise_set::{DayTransits, DiscAlignment, Horizon, Refraction, RiseSetOptions, TransitEvent, local_day_start};

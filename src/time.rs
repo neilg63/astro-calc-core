@@ -52,6 +52,12 @@ impl JdUt {
         self.0 - earlier.0
     }
 
+    /// The moment halfway between two moments.
+    #[inline]
+    pub fn mean(self, other: JdUt) -> Self {
+        Self(self.0 + (other.0 - self.0) / 2.0)
+    }
+
     pub fn from_naive(dt: &NaiveDateTime) -> Self {
         Self(dt.to_jd())
     }
