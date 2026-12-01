@@ -6,6 +6,10 @@
 //! growing: a planet may enter a division, turn retrograde and leave by the way it came. The
 //! search therefore walks along the body's path in steps too short to reach a boundary, and
 //! closes in once a step lands in another division.
+//!
+//! The divisions need not be equal. Given a list of boundary longitudes instead of a span,
+//! the same search times a body's passage between unequal divisions, such as the 28
+//! nakshatras with Abhijit, or its arrival at one chosen degree.
 
 use crate::ayanamsha::Ayanamsha;
 use crate::body::Body;
@@ -62,26 +66,82 @@ fn max_acceleration(body: Body) -> f64 {
     }
 }
 
-/// The equal divisions of the circle that a span in degrees makes.
-#[derive(Clone, Copy)]
-struct Divisions {
-    span: f64,
-    count: u32,
+/// Divisions of the circle: equal ones made by a span in degrees, or unequal ones that
+/// begin at given longitudes.
+#[derive(Clone)]
+enum Divisions {
+    Equal { span: f64, count: u32 },
+    /// Where each division begins, ascending within 0–360°. The last runs on past 360° to
+    /// the first. Always two or more.
+    Bounded(Vec<f64>),
+}
+
+/// Longitudes brought within 0–360°, in order, without repeats.
+fn ordered_boundaries(boundaries: &[f64]) -> Vec<f64> {
+    let mut bounds: Vec<f64> = boundaries.iter().filter(|b| b.is_finite()).map(|b| b.rem_euclid(360.0)).collect();
+    bounds.sort_by(f64::total_cmp);
+    bounds.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    // 359.9999999999° and 0° are one boundary.
+    if bounds.len() > 1 && bounds[0] + 360.0 - bounds[bounds.len() - 1] < 1e-9 {
+        bounds.pop();
+    }
+    bounds
 }
 
 impl Divisions {
-    fn new(span: f64) -> Self {
-        Self { span, count: ((360.0 / span).round() as u32).max(1) }
+    fn equal(span: f64) -> Self {
+        Self::Equal { span, count: ((360.0 / span).round() as u32).max(1) }
     }
 
-    fn of(self, lng: f64) -> u32 {
-        ((lng.rem_euclid(360.0) / self.span) as u32).min(self.count - 1)
+    /// The divisions that begin at these longitudes; `None` unless there are two or more.
+    fn bounded(boundaries: &[f64]) -> Option<Self> {
+        let bounds = ordered_boundaries(boundaries);
+        (bounds.len() > 1).then_some(Self::Bounded(bounds))
+    }
+
+    fn count(&self) -> u32 {
+        match self {
+            Self::Equal { count, .. } => *count,
+            Self::Bounded(bounds) => bounds.len() as u32,
+        }
+    }
+
+    /// The longitude at which a division begins.
+    fn start(&self, division: u32) -> f64 {
+        match self {
+            Self::Equal { span, .. } => division as f64 * span,
+            Self::Bounded(bounds) => bounds[division as usize % bounds.len()],
+        }
+    }
+
+    /// The extent of a division in degrees.
+    fn width(&self, division: u32) -> f64 {
+        match self {
+            Self::Equal { span, .. } => *span,
+            Self::Bounded(_) => {
+                let width = (self.start((division + 1) % self.count()) - self.start(division)).rem_euclid(360.0);
+                if width == 0.0 { 360.0 } else { width }
+            }
+        }
+    }
+
+    fn of(&self, lng: f64) -> u32 {
+        let lng = lng.rem_euclid(360.0);
+        match self {
+            Self::Equal { span, count } => ((lng / span) as u32).min(count - 1),
+            // Before the first boundary a longitude is in the last division, which wraps.
+            Self::Bounded(bounds) => match bounds.partition_point(|&b| b <= lng) {
+                0 => bounds.len() as u32 - 1,
+                n => n as u32 - 1,
+            },
+        }
     }
 
     /// Degrees from a longitude to the nearer boundary of a division it lies in.
-    fn room(self, lng: f64, division: u32) -> f64 {
-        let within = lng.rem_euclid(360.0) - division as f64 * self.span;
-        within.min(self.span - within).max(0.0)
+    fn room(&self, lng: f64, division: u32) -> f64 {
+        let width = self.width(division);
+        let within = (lng.rem_euclid(360.0) - self.start(division)).rem_euclid(360.0);
+        within.min(width - within).max(0.0)
     }
 }
 
@@ -105,7 +165,7 @@ impl Ephemeris {
         body: Body,
         start: f64,
         forwards: bool,
-        divisions: Divisions,
+        divisions: &Divisions,
         ayanamsha: Option<Ayanamsha>,
         max_days: f64,
     ) -> Result<Option<LongitudeCrossing>, CalcError> {
@@ -144,11 +204,39 @@ impl Ephemeris {
                 let (lng, speed) = self.zodiac_lng_speed(body, jd, ayanamsha)?;
                 let into = divisions.of(lng);
                 let direct = speed >= 0.0;
-                let boundary = if direct { into } else { (into + 1) % divisions.count };
-                return Ok(Some(LongitudeCrossing { jd: JdUt(jd), into, lng: boundary as f64 * divisions.span, direct, engine: self.engine_used(jd) }));
+                let boundary = if direct { into } else { (into + 1) % divisions.count() };
+                return Ok(Some(LongitudeCrossing { jd: JdUt(jd), into, lng: divisions.start(boundary), direct, engine: self.engine_used(jd) }));
             }
             (t, lng, speed) = (next, next_lng, next_speed);
         }
+    }
+
+    fn stay_in(&self, body: Body, jd: f64, divisions: &Divisions, ayanamsha: Option<Ayanamsha>, max_days: f64) -> Result<LongitudeStay, CalcError> {
+        Ok(LongitudeStay {
+            division: divisions.of(self.zodiac_lng_speed(body, jd, ayanamsha)?.0),
+            entered: self.longitude_crossing_from(body, jd, false, divisions, ayanamsha, max_days)?,
+            left: self.longitude_crossing_from(body, jd, true, divisions, ayanamsha, max_days)?,
+        })
+    }
+
+    /// Crossings after `start`, in order: at most `count` of them, none more than `max_days` on.
+    fn crossings_after(
+        &self,
+        body: Body,
+        start: f64,
+        count: usize,
+        divisions: &Divisions,
+        ayanamsha: Option<Ayanamsha>,
+        max_days: f64,
+    ) -> Result<Vec<LongitudeCrossing>, CalcError> {
+        let mut t = start;
+        let mut out = Vec::new();
+        while out.len() < count {
+            let Some(crossing) = self.longitude_crossing_from(body, t, true, divisions, ayanamsha, max_days - (t - start))? else { break };
+            t = crossing.jd.value();
+            out.push(crossing);
+        }
+        Ok(out)
     }
 
     /// The stay of a body in the division of the zodiac it is in at `jd`: when it last came
@@ -160,13 +248,7 @@ impl Ephemeris {
     /// A body that turns retrograde may leave by the boundary it came in at; see
     /// [`LongitudeCrossing::direct`].
     pub fn longitude_stay(&self, body: Body, jd: impl Into<JdUt>, span: f64, ayanamsha: Option<Ayanamsha>, max_days: f64) -> Result<LongitudeStay, CalcError> {
-        let jd = jd.into().value();
-        let divisions = Divisions::new(span);
-        Ok(LongitudeStay {
-            division: divisions.of(self.zodiac_lng_speed(body, jd, ayanamsha)?.0),
-            entered: self.longitude_crossing_from(body, jd, false, divisions, ayanamsha, max_days)?,
-            left: self.longitude_crossing_from(body, jd, true, divisions, ayanamsha, max_days)?,
-        })
+        self.stay_in(body, jd.into().value(), &Divisions::equal(span), ayanamsha, max_days)
     }
 
     /// The first time after `jd` that a body moves into another division of the zodiac, if
@@ -179,7 +261,7 @@ impl Ephemeris {
         ayanamsha: Option<Ayanamsha>,
         max_days: f64,
     ) -> Result<Option<LongitudeCrossing>, CalcError> {
-        self.longitude_crossing_from(body, jd.into().value(), true, Divisions::new(span), ayanamsha, max_days)
+        self.longitude_crossing_from(body, jd.into().value(), true, &Divisions::equal(span), ayanamsha, max_days)
     }
 
     /// The next `count` moves of a body into another division of the zodiac after `jd`, in
@@ -196,16 +278,7 @@ impl Ephemeris {
         ayanamsha: Option<Ayanamsha>,
         max_days: f64,
     ) -> Result<Vec<LongitudeCrossing>, CalcError> {
-        let start = jd.into().value();
-        let divisions = Divisions::new(span);
-        let mut t = start;
-        let mut out = Vec::with_capacity(count);
-        while out.len() < count {
-            let Some(crossing) = self.longitude_crossing_from(body, t, true, divisions, ayanamsha, max_days - (t - start))? else { break };
-            t = crossing.jd.value();
-            out.push(crossing);
-        }
-        Ok(out)
+        self.crossings_after(body, jd.into().value(), count, &Divisions::equal(span), ayanamsha, max_days)
     }
 
     /// Every move of a body into another division of the zodiac between two times, in order:
@@ -219,13 +292,89 @@ impl Ephemeris {
         span: f64,
         ayanamsha: Option<Ayanamsha>,
     ) -> Result<Vec<LongitudeCrossing>, CalcError> {
-        let (mut t, to) = (from.into().value(), to.into().value());
-        let divisions = Divisions::new(span);
-        let mut out = Vec::new();
-        while let Some(crossing) = self.longitude_crossing_from(body, t, true, divisions, ayanamsha, to - t)? {
+        let from = from.into().value();
+        self.crossings_after(body, from, usize::MAX, &Divisions::equal(span), ayanamsha, to.into().value() - from)
+    }
+
+    /// The stay of a body in one of the unequal divisions that begin at `boundaries`
+    /// (longitudes in degrees, in any order): when it last came in and when it next leaves,
+    /// each looked for over at most `max_days`.
+    ///
+    /// The divisions are counted from 0 at the lowest boundary within 0–360°; the last one
+    /// runs on through 360° to the first. With an ayanamsha the boundaries are sidereal
+    /// longitudes. Geocentric. `None` unless there are two or more distinct boundaries: one
+    /// alone divides nothing, and [`next_arrival_at`](Self::next_arrival_at) times it.
+    pub fn boundary_stay(
+        &self,
+        body: Body,
+        jd: impl Into<JdUt>,
+        boundaries: &[f64],
+        ayanamsha: Option<Ayanamsha>,
+        max_days: f64,
+    ) -> Result<Option<LongitudeStay>, CalcError> {
+        let Some(divisions) = Divisions::bounded(boundaries) else { return Ok(None) };
+        self.stay_in(body, jd.into().value(), &divisions, ayanamsha, max_days).map(Some)
+    }
+
+    /// The next `count` moves of a body across any of `boundaries` after `jd`, in order.
+    /// Fewer are returned if the rest lie more than `max_days` after `jd`, or beyond the end
+    /// of the ephemeris; none if there are fewer than two distinct boundaries. A retrograde
+    /// body's re-crossings count among them. See [`boundary_stay`](Self::boundary_stay).
+    pub fn next_boundary_crossings(
+        &self,
+        body: Body,
+        jd: impl Into<JdUt>,
+        count: usize,
+        boundaries: &[f64],
+        ayanamsha: Option<Ayanamsha>,
+        max_days: f64,
+    ) -> Result<Vec<LongitudeCrossing>, CalcError> {
+        let Some(divisions) = Divisions::bounded(boundaries) else { return Ok(Vec::new()) };
+        self.crossings_after(body, jd.into().value(), count, &divisions, ayanamsha, max_days)
+    }
+
+    /// Every move of a body across any of `boundaries` between two times, in order. See
+    /// [`boundary_stay`](Self::boundary_stay).
+    pub fn boundary_crossings(
+        &self,
+        body: Body,
+        from: impl Into<JdUt>,
+        to: impl Into<JdUt>,
+        boundaries: &[f64],
+        ayanamsha: Option<Ayanamsha>,
+    ) -> Result<Vec<LongitudeCrossing>, CalcError> {
+        let from = from.into().value();
+        self.next_boundary_crossings(body, from, usize::MAX, boundaries, ayanamsha, to.into().value() - from)
+    }
+
+    /// The first time after `jd` that a body reaches one longitude, moving either way, if it
+    /// does within `max_days`: a planet's return to a natal degree, say. With an ayanamsha
+    /// the longitude is sidereal. Geocentric.
+    ///
+    /// In the crossing returned `lng` is the longitude asked for (within 0–360°) and `direct`
+    /// tells which way the body was going; `into` is 0 for a body moving forwards past it
+    /// and 1 for a retrograde one.
+    pub fn next_arrival_at(
+        &self,
+        body: Body,
+        jd: impl Into<JdUt>,
+        lng: f64,
+        ayanamsha: Option<Ayanamsha>,
+        max_days: f64,
+    ) -> Result<Option<LongitudeCrossing>, CalcError> {
+        let start = jd.into().value();
+        let target = lng.rem_euclid(360.0);
+        // The point opposite makes a second boundary for the walk; crossings of it are passed over.
+        let opposite = (target + 180.0).rem_euclid(360.0);
+        let divisions = Divisions::Bounded(if target < opposite { vec![target, opposite] } else { vec![opposite, target] });
+        let ahead = divisions.of(target);
+        let mut t = start;
+        while let Some(crossing) = self.longitude_crossing_from(body, t, true, &divisions, ayanamsha, max_days - (t - start))? {
+            if crossing.lng == target {
+                return Ok(Some(LongitudeCrossing { into: if crossing.into == ahead { 0 } else { 1 }, ..crossing }));
+            }
             t = crossing.jd.value();
-            out.push(crossing);
         }
-        Ok(out)
+        Ok(None)
     }
 }

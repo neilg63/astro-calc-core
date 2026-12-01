@@ -1,0 +1,15 @@
+{
+  "about": "Ending times of yogas and nakshatras as printed in an almanac (panchanga), for checking the library against an independent source. Add entries as they are collected; tests/almanac.rs reads them all.",
+  "fields": {
+    "source": "Where the value was printed: almanac, year and page, or a web address.",
+    "kind": "yoga or nakshatra.",
+    "num": "The number of the yoga or nakshatra that ends, as the almanac counts it: 1 to 27, or 1 to 28 in the scheme with Abhijit (Abhijit is 22).",
+    "ends": "The printed ending time, as local clock time: 2024-01-15 14:32.",
+    "tzo": "The offset of that clock from UTC in seconds: 19800 for Indian Standard Time.",
+    "ayanamsha": "The ayanamsha the almanac uses, by its key: lahiri unless stated otherwise.",
+    "scheme": "Nakshatras only: 27 (the default) or 28 with Abhijit.",
+    "body": "Nakshatras only: the body, by its key. The Moon (mo) unless stated.",
+    "tolerance_min": "How far the library may differ, in minutes: 2 unless stated, since almanacs round to the minute."
+  },
+  "entries": []
+}

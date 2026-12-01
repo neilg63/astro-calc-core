@@ -1,6 +1,7 @@
-//! Planetary stations and lunar phases, found by root- and extremum-finding on apparent
-//! geocentric ecliptic positions.
+//! Planetary stations, lunar phases, tithis, karanas and yogas, found by root- and
+//! extremum-finding on apparent geocentric ecliptic positions.
 
+use crate::ayanamsha::Ayanamsha;
 use crate::body::Body;
 use crate::spk::{Calc, CalcEngine};
 use crate::error::CalcError;
@@ -273,6 +274,61 @@ impl Tithi {
 pub struct TithiEvent {
     /// The tithi that begins.
     pub tithi: Tithi,
+    pub jd: JdUt,
+    /// The engine that produced the time.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub engine: CalcEngine,
+}
+
+/// A yoga of the Indian calendar (a nitya yoga): one of 27 equal steps of 13°20′ in the sum
+/// of the Sun's and the Moon's sidereal longitudes, numbered 1 (Vishkambha) to 27 (Vaidhriti).
+/// It lasts about 20 to 25 hours. Being a sum, it depends on the ayanamsha, twice over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Yoga(u8);
+
+impl Yoga {
+    /// Degrees of the sum in one yoga: 13°20′.
+    pub const SPAN: f64 = 360.0 / 27.0;
+
+    /// The yoga with this number, 1 to 27.
+    pub const fn new(num: u8) -> Option<Self> {
+        if num >= 1 && num <= 27 { Some(Self(num)) } else { None }
+    }
+
+    /// The yoga in force at a sum of the two sidereal longitudes, in degrees.
+    pub fn from_sum(sum: f64) -> Self {
+        // Multiplying first keeps the boundaries exact: 40° is step 3 of 27, not 2.99….
+        Self(((sum.rem_euclid(360.0) * 27.0 / 360.0) as u8).min(26) + 1)
+    }
+
+    /// 1 to 27.
+    pub const fn num(self) -> u8 {
+        self.0
+    }
+
+    /// The sum at which it begins, in degrees.
+    pub const fn start_angle(self) -> f64 {
+        (self.0 - 1) as f64 * Self::SPAN
+    }
+
+    /// The sum at which it ends, in degrees (360 for the 27th).
+    pub const fn end_angle(self) -> f64 {
+        self.0 as f64 * Self::SPAN
+    }
+
+    /// The part of it that has passed at a sum of the two longitudes, from 0.0 up to 1.0.
+    pub fn fraction(sum: f64) -> f64 {
+        (sum.rem_euclid(360.0) / Self::SPAN).fract()
+    }
+}
+
+/// The beginning of a yoga.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct YogaEvent {
+    /// The yoga that begins.
+    pub yoga: Yoga,
     pub jd: JdUt,
     /// The engine that produced the time.
     #[cfg_attr(feature = "serde", serde(default))]
@@ -611,17 +667,18 @@ impl Ephemeris {
         Ok(self.calc(jd, self.elongation_at(jd, None)?))
     }
 
-    /// The first moment at or after `start` when the Moon − Sun elongation is a whole number
-    /// of `span` degrees (which must divide 360). Returns that number, from 0 at the new moon
-    /// up to `360 / span − 1`, and the time.
-    fn next_elongation_step(&self, start: f64, span: f64, observer: Option<GeoPos>) -> Result<(u32, f64), CalcError> {
-        let (e, _) = self.elongation_at(start, observer)?;
+    /// The first moment at or after `start` when an angle that always grows is a whole number
+    /// of `span` degrees (which must divide 360). `angle_at` gives the angle (0–360) and its
+    /// rate (°/day) at a time; `mean_rate` is the rate to make a first estimate with. Returns
+    /// that number, from 0 up to `360 / span − 1`, and the time.
+    fn next_angle_step(start: f64, span: f64, mean_rate: f64, angle_at: impl Fn(f64) -> Result<(f64, f64), CalcError>) -> Result<(u32, f64), CalcError> {
+        let (e, _) = angle_at(start)?;
         let step = (e / span).ceil();
         let target = (step * span).rem_euclid(360.0);
-        // first estimate from the mean synodic rate, then Newton steps with the actual rate
-        let mut t = start + (step * span - e) / 12.190_749;
+        // first estimate from the mean rate, then Newton steps with the actual rate
+        let mut t = start + (step * span - e) / mean_rate;
         for _ in 0..20 {
-            let (e, rate) = self.elongation_at(t, observer)?;
+            let (e, rate) = angle_at(t)?;
             let dt = diff_deg(e, target) / rate;
             t += dt;
             if dt.abs() < 1e-9 {
@@ -629,6 +686,62 @@ impl Ephemeris {
             }
         }
         Ok(((step as u32) % (360.0 / span).round() as u32, t.max(start)))
+    }
+
+    /// The first moment at or after `start` when the Moon − Sun elongation is a whole number
+    /// of `span` degrees (which must divide 360). Returns that number, from 0 at the new moon
+    /// up to `360 / span − 1`, and the time.
+    fn next_elongation_step(&self, start: f64, span: f64, observer: Option<GeoPos>) -> Result<(u32, f64), CalcError> {
+        Self::next_angle_step(start, span, 12.190_749, |t| self.elongation_at(t, observer))
+    }
+
+    /// Geocentric sum of the Sun's and the Moon's sidereal longitudes (degrees, 0–360) and
+    /// its rate (°/day).
+    fn sun_moon_sum_at(&self, t: f64, ayanamsha: Ayanamsha) -> Result<(f64, f64), CalcError> {
+        let m = self.calc_position(Body::Moon, t, GeoPos::default(), CoordSystem::Ecliptic, Perspective::Geocentric)?;
+        let s = self.calc_position(Body::Sun, t, GeoPos::default(), CoordSystem::Ecliptic, Perspective::Geocentric)?;
+        let aya = self.ayanamsha(t, ayanamsha)?;
+        Ok(((m.lng + s.lng - 2.0 * aya).rem_euclid(360.0), m.lng_speed + s.lng_speed))
+    }
+
+    fn yoga_event(&self, (step, jd): (u32, f64)) -> YogaEvent {
+        YogaEvent { yoga: Yoga(step as u8 + 1), jd: JdUt(jd), engine: self.engine_used(jd) }
+    }
+
+    /// The sum of the Sun's and the Moon's sidereal longitudes that the yogas divide
+    /// (degrees, 0–360), and its rate (°/day). Geocentric. [`Yoga::fraction`] of it is the
+    /// part of the present yoga that has passed.
+    pub fn yoga_sum(&self, jd: impl Into<JdUt>, ayanamsha: Ayanamsha) -> Result<Calc<(f64, f64)>, CalcError> {
+        let jd = jd.into().value();
+        Ok(self.calc(jd, self.sun_moon_sum_at(jd, ayanamsha)?))
+    }
+
+    /// The yoga in force at a moment.
+    pub fn yoga_at(&self, jd: impl Into<JdUt>, ayanamsha: Ayanamsha) -> Result<Calc<Yoga>, CalcError> {
+        let jd = jd.into().value();
+        Ok(self.calc(jd, Yoga::from_sum(self.sun_moon_sum_at(jd, ayanamsha)?.0)))
+    }
+
+    /// The first beginning of a yoga at or after `jd`: the end of the one in force.
+    pub fn next_yoga(&self, jd: impl Into<JdUt>, ayanamsha: Ayanamsha) -> Result<YogaEvent, CalcError> {
+        // The Moon gains about 13.18° a day and the Sun 0.99°.
+        Ok(self.yoga_event(Self::next_angle_step(jd.into().value(), Yoga::SPAN, 14.162, |t| self.sun_moon_sum_at(t, ayanamsha))?))
+    }
+
+    /// The beginnings of all yogas between two times, in order.
+    pub fn yogas(&self, from: impl Into<JdUt>, to: impl Into<JdUt>, ayanamsha: Ayanamsha) -> Result<Vec<YogaEvent>, CalcError> {
+        let (mut t, to) = (from.into().value(), to.into().value());
+        let mut out = Vec::new();
+        loop {
+            let event = self.next_yoga(t, ayanamsha)?;
+            if event.jd.value() > to {
+                return Ok(out);
+            }
+            // The sum never gains more than about 16.5° a day, so the next yoga begins at
+            // least 0.8 days on: resume the search a little short of that.
+            t = event.jd.value() + Yoga::SPAN / 20.0;
+            out.push(event);
+        }
     }
 
     /// Every such moment between two times, in order.

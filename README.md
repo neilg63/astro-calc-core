@@ -114,12 +114,28 @@ strings such as `1990-08-23T12` are accepted by wrapper methods and converted on
 - Both follow the same Moon − Sun elongation as the phases, in 12° and 6° steps, so the new
   and full moon are tithi boundaries and all four phases are karana boundaries.
 
+**Yogas**
+
+- The 27 yogas of the Indian calendar, equal 13°20′ steps of the sum of the Sun's and the
+  Moon's sidereal longitudes: the one in force at a moment, the part of it that has passed,
+  and the times each begins, for any ayanamsha.
+
 **Ingresses**
 
 - The moments a body moves from one equal division of the zodiac into the next, tropical or
   sidereal: signs (30°), nakshatras (13°20′), padas or any other span that divides the circle.
 - A body's present stay in a division (when it came in, when it leaves), the next crossing,
   the next so many, or every crossing between two times. Retrograde re-entries are found and marked.
+- The same for unequal divisions, given as a list of the longitudes at which they begin, and
+  the next time a body reaches one chosen longitude, moving either way.
+
+**Nakshatras**
+
+- The lunar mansions in two schemes: the 27 equal ones, and the 28 with Abhijit (276°40′ to
+  280°53′20″), which shortens Uttara Ashadha and Shravana.
+- Where a sidereal longitude falls in either: the nakshatra, its number in the scheme, the
+  degrees and the part of it travelled, and the pada.
+- A body's stay in its nakshatra and the times it enters each, in either scheme.
 
 **Indian solar day**
 

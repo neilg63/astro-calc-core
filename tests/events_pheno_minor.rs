@@ -417,3 +417,148 @@ fn a_retrograde_planet_leaves_a_sign_the_way_it_came() {
     assert_eq!(pluto.entered.unwrap().jd.to_iso().unwrap()[..10], *"2008-11-27");
     assert_eq!(pluto.left.unwrap().jd.to_iso().unwrap()[..10], *"2023-03-23");
 }
+
+#[test]
+fn the_moon_passes_through_abhijit_in_the_28_scheme() {
+    let Some(eph) = eph() else { return };
+    let aya = Ayanamsha::TrueCitra;
+    let lng = |jd: f64| eph.calc_longitude(Body::Moon, jd, GeoPos::default(), Perspective::Geocentric, Some(aya)).unwrap().value;
+    let from = JdUt::from_iso("2024-01-01").unwrap().value();
+    let to = from + 60.0;
+    let (equal, with) = (NakshatraScheme::Equal, NakshatraScheme::WithAbhijit);
+    let plain = eph.nakshatras(Body::Moon, from, to, equal, aya).unwrap();
+    let all = eph.nakshatras(Body::Moon, from, to, with, aya).unwrap();
+    // The equal scheme gives what a span of 13°20′ does.
+    let by_span = eph.longitude_crossings(Body::Moon, from, to, 360.0 / 27.0, Some(aya)).unwrap();
+    assert_eq!(plain.len(), by_span.len());
+    for (a, b) in plain.iter().zip(&by_span) {
+        assert!((a.jd.value() - b.jd.value()).abs() < 1e-6 && a.num as u32 == b.into + 1 && a.nakshatra == equal.nth(b.into));
+    }
+    // Two passes of Abhijit in 60 days, each adding one crossing.
+    let abhijit: Vec<&NakshatraCrossing> = all.iter().filter(|c| c.nakshatra == Nakshatra::Abhijit).collect();
+    assert_eq!((abhijit.len(), all.len()), (2, plain.len() + 2));
+    for c in &all {
+        let off = (lng(c.jd.value()) - c.lng + 180.0).rem_euclid(360.0) - 180.0;
+        assert!(c.direct && off.abs() < 1e-5, "{:?} {off}", c.nakshatra);
+        assert_eq!((Some(c.lng), Some(c.num)), (with.start(c.nakshatra), with.number(c.nakshatra)));
+        assert_eq!(with.at(lng(c.jd.value() + 0.01)).nakshatra, c.nakshatra);
+    }
+    for pair in all.windows(2) {
+        assert_eq!(pair[1].num, pair[0].num % 28 + 1);
+        let hours = (pair[1].jd.value() - pair[0].jd.value()) * 24.0;
+        // Abhijit's 4°13′20″ takes the Moon about 7 to 9 hours; Uttara Ashadha's 10° and
+        // Shravana's 12°26′40″ less than a full nakshatra.
+        let range = match pair[0].nakshatra {
+            Nakshatra::Abhijit => 6.5..9.5,
+            Nakshatra::UttaraAshadha => 15.0..21.0,
+            Nakshatra::Shravana => 19.0..26.0,
+            _ => 20.0..27.5,
+        };
+        assert!(range.contains(&hours), "{:?} {hours}", pair[0].nakshatra);
+    }
+    // Abhijit begins before Shravana does among the 27, and Shravana begins later among the 28.
+    let first = abhijit[0];
+    assert_eq!(first.lng, Nakshatra::ABHIJIT_START);
+    let shravana_27 = plain.iter().find(|c| c.nakshatra == Nakshatra::Shravana && c.jd.value() > first.jd.value()).unwrap();
+    let shravana_28 = all.iter().find(|c| c.nakshatra == Nakshatra::Shravana && c.jd.value() > first.jd.value()).unwrap();
+    assert!(first.jd.value() < shravana_27.jd.value() && shravana_27.jd.value() < shravana_28.jd.value());
+    assert_eq!(shravana_28.lng, Nakshatra::ABHIJIT_END);
+    // Every other beginning is at the same moment in both schemes.
+    for c in plain.iter().filter(|c| c.nakshatra != Nakshatra::Shravana) {
+        assert!(all.iter().any(|d| d.nakshatra == c.nakshatra && (d.jd.value() - c.jd.value()).abs() < 1e-6), "{:?}", c.nakshatra);
+    }
+    // A stay in Abhijit runs from its beginning to Shravana's.
+    let mid = 0.5 * (first.jd.value() + shravana_28.jd.value());
+    let stay = eph.nakshatra_stay(Body::Moon, mid, with, aya, 5.0).unwrap();
+    assert_eq!((stay.nakshatra, stay.num), (Nakshatra::Abhijit, 22));
+    let (entered, left) = (stay.entered.unwrap(), stay.left.unwrap());
+    assert!((entered.jd.value() - first.jd.value()).abs() < 1e-6 && (left.jd.value() - shravana_28.jd.value()).abs() < 1e-6);
+    assert_eq!((entered.nakshatra, left.nakshatra), (Nakshatra::Abhijit, Nakshatra::Shravana));
+    // At the same moment the Moon is in Uttara Ashadha or Shravana among the 27.
+    let at = eph.nakshatra_at(Body::Moon, mid, with, aya).unwrap().value;
+    let at_27 = eph.nakshatra_at(Body::Moon, mid, equal, aya).unwrap().value;
+    assert!(at.nakshatra == Nakshatra::Abhijit && at.fraction > 0.3 && at.fraction < 0.7);
+    assert!(matches!(at_27.nakshatra, Nakshatra::UttaraAshadha | Nakshatra::Shravana));
+    // By count, and within the days allowed.
+    assert_eq!(eph.next_nakshatras(Body::Moon, from, 5, with, aya, 60.0).unwrap(), all[..5]);
+    assert!(eph.next_nakshatras(Body::Moon, from, 5, with, aya, 0.01).unwrap().is_empty());
+}
+
+#[test]
+fn unequal_boundaries_and_single_longitudes_are_timed() {
+    let Some(eph) = eph() else { return };
+    let from = JdUt::from_iso("2023-11-15").unwrap().value();
+    // Mercury crossed 270° three times around its retrograde of December 2023.
+    let mut t = from;
+    let mut seen = Vec::new();
+    while let Some(c) = eph.next_arrival_at(Body::Mercury, t, 270.0, None, from + 75.0 - t).unwrap() {
+        seen.push((c.jd.to_iso().unwrap()[..10].to_string(), c.direct, c.into, c.lng));
+        t = c.jd.value();
+    }
+    let expected = [("2023-12-01", true, 0, 270.0), ("2023-12-23", false, 1, 270.0), ("2024-01-14", true, 0, 270.0)];
+    assert_eq!(seen.iter().map(|(d, direct, into, lng)| (d.as_str(), *direct, *into, *lng)).collect::<Vec<_>>(), expected);
+    // The same times as the sign ingresses.
+    let signs = eph.longitude_crossings(Body::Mercury, from, from + 75.0, 30.0, None).unwrap();
+    let first = eph.next_arrival_at(Body::Mercury, from, 270.0, None, 75.0).unwrap().unwrap();
+    assert!((first.jd.value() - signs[0].jd.value()).abs() < 1e-6);
+    // A longitude below the present one is reached the long way round; a sidereal one too.
+    let aya = Some(Ayanamsha::Lahiri);
+    let moon = eph.next_arrival_at(Body::Moon, from, 12.5, aya, 30.0).unwrap().unwrap();
+    let lng = eph.calc_longitude(Body::Moon, moon.jd, GeoPos::default(), Perspective::Geocentric, aya).unwrap().value;
+    assert!((lng - 12.5).abs() < 1e-5 && moon.direct && moon.jd.value() - from < 27.5);
+    assert_eq!(eph.next_arrival_at(Body::Moon, moon.jd.value() + 0.1, 12.5, aya, 20.0).unwrap(), None);
+    // Unequal divisions, given in any order: the Moon's sign ingresses with one boundary moved.
+    let bounds = [200.0, 0.0, 95.5, 300.0, 30.0];
+    let crossings = eph.boundary_crossings(Body::Moon, from, from + 30.0, &bounds, None).unwrap();
+    let ordered = [0.0, 30.0, 95.5, 200.0, 300.0];
+    for pair in crossings.windows(2) {
+        assert_eq!(pair[1].into, (pair[0].into + 1) % 5);
+    }
+    for c in &crossings {
+        assert_eq!(c.lng, ordered[c.into as usize]);
+        let at = eph.calc_longitude(Body::Moon, c.jd, GeoPos::default(), Perspective::Geocentric, None).unwrap().value;
+        assert!(((at - c.lng + 180.0).rem_euclid(360.0) - 180.0).abs() < 1e-5);
+    }
+    assert!((5..=7).contains(&crossings.len()), "{}", crossings.len());
+    let stay = eph.boundary_stay(Body::Moon, crossings[1].jd.value() + 0.2, &bounds, None, 30.0).unwrap().unwrap();
+    assert_eq!(stay.division, crossings[1].into);
+    assert!((stay.entered.unwrap().jd.value() - crossings[1].jd.value()).abs() < 1e-6 && (stay.left.unwrap().jd.value() - crossings[2].jd.value()).abs() < 1e-6);
+    // One boundary, or none, divides nothing.
+    assert!(eph.boundary_stay(Body::Moon, from, &[100.0, 460.0], None, 30.0).unwrap().is_none());
+    assert!(eph.boundary_crossings(Body::Moon, from, from + 30.0, &[], None).unwrap().is_empty());
+}
+
+#[test]
+fn yogas_follow_the_sum_of_the_sidereal_sun_and_moon() {
+    let Some(eph) = eph() else { return };
+    let aya = Ayanamsha::Lahiri;
+    let lng = |body: Body, jd: f64| eph.calc_longitude(body, jd, GeoPos::default(), Perspective::Geocentric, Some(aya)).unwrap().value;
+    let from = JdUt::from_iso("2024-01-01").unwrap().value();
+    let to = from + 60.0;
+    let yogas = eph.yogas(from, to, aya).unwrap();
+    // The sum goes round in about 25.4 days: 27 yogas of 22.6 hours on average.
+    assert!((62..=65).contains(&yogas.len()), "{}", yogas.len());
+    for pair in yogas.windows(2) {
+        let hours = (pair[1].jd.value() - pair[0].jd.value()) * 24.0;
+        assert!((19.0..26.5).contains(&hours), "{hours}");
+        assert_eq!(pair[1].yoga.num(), pair[0].yoga.num() % 27 + 1);
+    }
+    for y in &yogas {
+        // The sum, worked out from two separate longitudes, is at the yoga's first degree.
+        let sum = lng(Body::Sun, y.jd.value()) + lng(Body::Moon, y.jd.value());
+        let off = (sum - y.yoga.start_angle() + 180.0).rem_euclid(360.0) - 180.0;
+        assert!(off.abs() < 1e-5, "{} {off}", y.yoga.num());
+        assert_eq!(eph.yoga_at(y.jd.value() + 0.01, aya).unwrap().value, y.yoga);
+        assert_eq!(eph.yoga_at(y.jd.value() - 0.01, aya).unwrap().value.num(), (y.yoga.num() + 25) % 27 + 1);
+    }
+    assert_eq!(eph.next_yoga(from, aya).unwrap(), yogas[0]);
+    // The part passed grows from 0 to 1 over a yoga.
+    let mid = 0.5 * (yogas[3].jd.value() + yogas[4].jd.value());
+    let (sum, rate) = eph.yoga_sum(mid, aya).unwrap().value;
+    assert!((0.4..0.6).contains(&Yoga::fraction(sum)) && (12.5..16.5).contains(&rate));
+    assert_eq!(Yoga::from_sum(sum), yogas[3].yoga);
+    // Another ayanamsha moves the boundaries: twice its difference in the sum.
+    let other = eph.next_yoga(from, Ayanamsha::Raman).unwrap();
+    assert!((other.jd.value() - yogas[0].jd.value()).abs() > 0.01);
+    assert_eq!((Yoga::from_sum(40.0).num(), Yoga::from_sum(359.999).num(), Yoga::new(28), Yoga::new(1).map(Yoga::end_angle)), (4, 27, None, Some(Yoga::SPAN)));
+}
