@@ -12,6 +12,7 @@ repository = "https://github.com/neilg63/astro-calc-core"
 include = [
     "/src/**",
     "/examples/positions.rs",
+    "/examples/panchanga.rs",
     "/examples/timing.rs",
     "/examples/bulk.rs",
     "/examples/stations_timing.rs",

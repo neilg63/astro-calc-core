@@ -149,6 +149,11 @@ strings such as `1990-08-23T12` are accepted by wrapper methods and converted on
 - A period search between two people's natal or secondary-progressed charts, returning when
   each aspect entered its orb, became exact and left it.
 
+**Paired charts**
+
+- One moment and place made from two births (`PairedMidpoint`): the mean date-time with
+  either the mean latitude and longitude or the point halfway along the great circle.
+
 **Phenomena**
 
 - Phase angle, illuminated fraction, elongation, apparent diameter and magnitude.
@@ -232,6 +237,112 @@ Apple M5 Pro, DE440s, release build:
 | One record against 9,999 (1 × 10 bodies) | 54 ms | 5 ms |
 | 5,000 pairs (10 × 10 bodies) | 65 ms | 8–19 ms |
 | 2,000 records, every pair both ways (4 million) | 94 ms | 13 ms |
+
+## Yogas, nakshatras and unequal divisions
+
+These follow the pattern of the tithis and the equal-span ingresses: ask what is in force at
+a moment, or search for the times at which it changes. All of them are geocentric, and the
+sidereal ones take the ayanamsha as an argument. `examples/panchanga.rs` runs everything
+shown here.
+
+### Yogas
+
+A yoga is one of 27 equal steps (13°20′) of the sum of the Sun's and the Moon's sidereal
+longitudes.
+
+```rust
+let jd = JdUt::from_iso("2024-03-01T06:00:00")?;
+let aya = Ayanamsha::Lahiri;
+
+let yoga = eph.yoga_at(jd, aya)?.value;            // Yoga, numbered 1 to 27
+let (sum, rate) = eph.yoga_sum(jd, aya)?.value;    // degrees, and degrees a day
+let passed = Yoga::fraction(sum);                  // 0.0 up to 1.0
+let next = eph.next_yoga(jd, aya)?;                // YogaEvent: the yoga that begins, and when
+let month = eph.yogas(jd, jd.add_days(30.0), aya)?;
+```
+
+For that moment the yoga is the 12th, 72.1% passed, and the 13th begins at 12:44:32 UT.
+The library numbers the yogas and does not name them: names, like all display text, are
+left to the caller.
+
+### Nakshatras, with or without Abhijit
+
+`NakshatraScheme` chooses between the 27 equal nakshatras (`Equal`, the default) and the 28
+that include Abhijit (`WithAbhijit`). In the second, Abhijit runs from 276°40′ to 280°53′20″,
+taking the last quarter of Uttara Ashadha and the first fifteenth of Shravana, and every
+nakshatra after it is numbered one higher. The other 25 are the same in both.
+
+```rust
+let scheme = NakshatraScheme::WithAbhijit;
+
+// From a sidereal longitude alone: no ephemeris needed.
+let p = scheme.at(278.0);
+assert_eq!((p.nakshatra, p.num), (Nakshatra::Abhijit, 22));
+
+// For a body at a moment.
+let p = eph.nakshatra_at(Body::Moon, jd, scheme, aya)?.value;
+println!("{:?}, pada {}, {:.1}% travelled", p.nakshatra, p.pada, p.fraction * 100.0);
+
+// When the body came in and when it leaves, each looked for over at most three days.
+let stay = eph.nakshatra_stay(Body::Moon, jd, scheme, aya, 3.0)?;
+
+// The next five entries, and every entry in a year.
+let next = eph.next_nakshatras(Body::Moon, jd, 5, scheme, aya, 30.0)?;
+let year = eph.nakshatras(Body::Moon, jd, jd.add_days(365.25), scheme, aya)?;
+```
+
+| `NakshatraPosition` field | Meaning |
+|---|---|
+| `nakshatra` | The `Nakshatra` enum value |
+| `num` | Its number in the scheme, from 1 |
+| `start`, `span` | Where it begins and how wide it is in this scheme, in degrees |
+| `degrees`, `fraction` | How far into it the longitude lies, in degrees and as 0.0 up to 1.0 |
+| `pada` | The quarter, 1 to 4, on the fixed 3°20′ grid |
+
+Two points to know about the scheme with Abhijit:
+
+- `fraction` is measured over the nakshatra's own width in that scheme, so it differs from
+  the equal scheme's value inside Uttara Ashadha, Abhijit and Shravana.
+- `pada` is always read from the fixed grid of 108 quarters, in both schemes. A longitude in
+  Abhijit therefore reports pada 4 (of Uttara Ashadha's grid) or pada 1 (of Shravana's).
+  Abhijit is not divided into four parts of its own.
+
+`NakshatraScheme` also gives `count()`, `nth(index)`, `number(nakshatra)`, `start`, `end`,
+`span` and `boundaries()`. The Moon passes through Abhijit in roughly seven to eight
+hours, 13 or 14 times a year.
+
+### Divisions of any widths
+
+The equal-span searches (`longitude_stay`, `next_longitude_crossings`, `longitude_crossings`)
+have counterparts that take a list of the longitudes at which the divisions begin. The list
+may be in any order and needs at least two distinct values. Divisions are numbered from 0 at
+the lowest boundary, and the last one runs on through 360° to the first. Pass an ayanamsha
+for sidereal boundaries, or `None` for tropical ones.
+
+```rust
+let bounds = [0.0, 100.0, 250.0];
+
+let stay = eph.boundary_stay(Body::Sun, jd, &bounds, None, 400.0)?;                 // Option<LongitudeStay>
+let next = eph.next_boundary_crossings(Body::Sun, jd, 3, &bounds, None, 400.0)?;    // Vec<LongitudeCrossing>
+let all = eph.boundary_crossings(Body::Sun, jd, jd.add_days(365.25), &bounds, None)?;
+```
+
+Each `LongitudeCrossing` has the time (`jd`), the boundary crossed (`lng`), the division
+entered (`into`) and whether the body was moving forwards (`direct`). A retrograde body's
+re-crossings are included. The nakshatra searches above are built on these.
+
+### Arrival at one longitude
+
+`next_arrival_at` finds the next time a body reaches a single longitude, moving either way:
+a return to a natal degree, for instance.
+
+```rust
+if let Some(arrival) = eph.next_arrival_at(Body::Saturn, jd, 15.0, None, 3_000.0)? {
+    println!("{} {}", arrival.jd.to_iso()?, if arrival.direct { "direct" } else { "retrograde" });
+}
+```
+
+It returns `None` if the body does not arrive within the given number of days.
 
 ## Data files
 
@@ -414,6 +525,16 @@ Licence terms for the transcribed tables and formulae are in [NOTICE](NOTICE).
   quadrant is divided into nine equal parts of longitude; this fallback has no independent
   reference.
 
+- The times of yogas and nakshatra changes are tested for internal consistency (each change
+  falls where the longitude or sum reaches its boundary) but have not yet been compared with
+  a printed almanac. `tests/fixtures/almanac_panchanga.json` is ready to take such entries:
+  local clock time, offset from UTC, ayanamsha and scheme. `tests/almanac.rs` checks every
+  entry to a tolerance of two minutes unless the entry sets its own.
+- The bounds of Abhijit are the commonly published ones. Traditions that place it elsewhere,
+  or that divide it into padas of its own, are not covered; the unequal-division searches can
+  be given other bounds.
+- Yoga, nakshatra and boundary searches are geocentric only.
+
 ## Not yet implemented
 
 - Async wrappers for the bulk functions.
@@ -425,7 +546,8 @@ Licence terms for the transcribed tables and formulae are in [NOTICE](NOTICE).
 cargo run --release --example positions
 ```
 
-`positions` is a quick start. `bulk` shows the bulk functions with timings, `timing` and `stations_timing` report speeds, and
+`positions` is a quick start. `panchanga` shows yogas, nakshatras in both schemes and the
+unequal-division searches. `bulk` shows the bulk functions with timings, `timing` and `stations_timing` report speeds, and
 `build_station_table` generates the station table file (as does `astro-calc-build stations`). The other examples and the Python
 scripts in `tools/` are maintenance aids: they regenerate test fixtures and data, and are
 not part of the published crate.
