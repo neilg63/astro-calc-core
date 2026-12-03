@@ -40,7 +40,7 @@ parallel = ["dep:rayon"]
 [dependencies]
 aspect360 = "0.1.9"
 chrono = "0.4"
-julian_day_converter = "0.4.6"
+julian_day_converter = "0.4.7"
 fuzzy-datetime = "0.1.6"
 serde = { version = "1", features = ["derive"], optional = true }
 thiserror = "2"

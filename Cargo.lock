@@ -539,9 +539,9 @@ dependencies = [
 
 [[package]]
 name = "julian_day_converter"
-version = "0.4.6"
+version = "0.4.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "86a5271da3d61d951c0834848e891f7a50210a47b154600198ffaab22e5d947a"
+checksum = "bdac8f5615378e3f728d19b34e241d4337e01fb5a60573dcd4382dc60889d686"
 dependencies = [
  "chrono",
 ]

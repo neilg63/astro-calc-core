@@ -1257,6 +1257,9 @@ impl Ephemeris {
     }
 
     /// Positions of one body at `start + i·interval` over `days` (end exclusive).
+    ///
+    /// "Progress" here means a timeline: the body's actual positions at regular intervals.
+    /// It has nothing to do with progressed charts (see `ChartKind::Progressed`).
     #[allow(clippy::too_many_arguments)]
     pub fn calc_progress(
         &self,
@@ -1274,6 +1277,10 @@ impl Ephemeris {
 
     /// Positions of several bodies at `start + i·interval` over `days` (end exclusive),
     /// grouped by body.
+    ///
+    /// "Progress" here means a timeline: actual positions at regular intervals. It has
+    /// nothing to do with progressed charts (see `ChartKind::Progressed`). The API serves
+    /// this as `/timeline`.
     #[allow(clippy::too_many_arguments)]
     pub fn calc_progress_positions(
         &self,
