@@ -8,17 +8,24 @@ A pure-Rust astronomical calculation library for astrology software. It computes
 positions, houses, ayanamshas, rise and set times, stations and aspects directly from
 NASA JPL ephemeris files, with no C dependencies.
 
-This crate, `astro-calc-core`, is the library. Applications are planned on top of it as
-separate projects: `astro-calc-api` (a REST API) and `astro-calc-ui` (a desktop GUI).
+This crate, `astro-calc-core`, is the library. Applications are built on top of it as
+separate projects:
 
-## Status: pre-alpha
+- [`astro-calc-api`](https://github.com/neilg63/astro-calc-api): a REST API that exposes the
+  library's calculations over HTTP. A live demo is at
+  [astrodemo.multifaceted.info](https://astrodemo.multifaceted.info).
+- `astro-calc-ui`: a desktop GUI (planned).
 
-This is a pre-alpha release: an early version published for review and experiment.
+## Status: alpha
 
-- The public API is still changing and may break between versions.
+This is an alpha release. Most planned features are in place and the library is ready for
+wider testing.
+
+- The public API is settling but may still change between minor versions before 1.0.
 - Results have been checked against JPL's own test data, published almanac values and an
-  independent reference implementation, but the library has not yet been used in production.
-- Some features are incomplete; see [Not yet implemented](#not-yet-implemented).
+  independent reference implementation, and the library now powers a public demo through
+  `astro-calc-api`. It has not yet had extensive production use.
+- A few features are still to come; see [Not yet implemented](#not-yet-implemented).
 
 Do not rely on it where an error would matter without checking the results yourself.
 
