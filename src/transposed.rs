@@ -231,6 +231,7 @@ pub fn transposed_position(pos: &BodyPos, jd: impl Into<JdUt>, geo: GeoPos) -> B
         alt_speed: (after.1 - before.1) / (2.0 * HALF_STEP),
         dist: pos.dist,
         dist_speed: 0.0,
+        pheno: None,
         engine: pos.engine,
     }
 }

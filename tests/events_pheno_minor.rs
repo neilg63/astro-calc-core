@@ -562,3 +562,74 @@ fn yogas_follow_the_sum_of_the_sidereal_sun_and_moon() {
     assert!((other.jd.value() - yogas[0].jd.value()).abs() > 0.01);
     assert_eq!((Yoga::from_sum(40.0).num(), Yoga::from_sum(359.999).num(), Yoga::new(28), Yoga::new(1).map(Yoga::end_angle)), (4, 27, None, Some(Yoga::SPAN)));
 }
+
+/// Axial tilts against the well-known obliquities of each body to its own orbit.
+#[test]
+fn axial_tilts() {
+    let Some(eph) = eph() else { return };
+    let jd = 2_460_000.5;
+    let known = [
+        (Body::Sun, 7.25, 0.02),
+        (Body::Mercury, 0.03, 0.02),
+        (Body::Venus, 177.36, 0.02),
+        (Body::Earth, 23.44, 0.01),
+        (Body::Moon, 6.68, 0.2),
+        (Body::Mars, 25.19, 0.02),
+        (Body::Jupiter, 3.13, 0.02),
+        (Body::Saturn, 26.73, 0.02),
+        (Body::Uranus, 97.77, 0.05),
+        (Body::Neptune, 28.32, 0.1),
+        (Body::Pluto, 119.6, 0.1),
+    ];
+    for (body, want, within) in known {
+        let got = eph.axial_tilt(body, jd, TiltReference::Parent).unwrap_or_else(|| panic!("{body}: no tilt"));
+        println!("{body}: {got:.4}");
+        assert!((got - want).abs() < within, "{body}: {got} is not {want}");
+    }
+    assert_eq!(eph.axial_tilt(Body::Ceres, jd, TiltReference::Parent), None);
+    assert_eq!(eph.phenomena(Body::Mars, jd).unwrap().tilt, eph.axial_tilt(Body::Mars, jd, TiltReference::Parent));
+    // Titan goes round Saturn: no tilt without Saturn's satellite file.
+    assert_eq!(eph.axial_tilt(Body::Titan, jd, TiltReference::Parent), None);
+}
+
+/// Tilts towards an observer: the latitude on the body that faces them.
+#[test]
+fn axial_tilts_towards_an_observer() {
+    let Some(eph) = eph() else { return };
+    let from = |perspective| TiltReference::Observer { perspective, geo: GeoPos::default() };
+    let geo = from(Perspective::Geocentric);
+    // The Sun's axis leans most towards the Earth in early September (B0 = +7.25°) and
+    // lies across the line of sight in early June.
+    let sun = |jd: f64| eph.axial_tilt(Body::Sun, jd, geo).unwrap();
+    assert!((sun(2_460_196.5) - 7.25).abs() < 0.02, "{}", sun(2_460_196.5)); // 2023-09-08
+    assert!(sun(2_460_101.5).abs() < 0.2, "{}", sun(2_460_101.5)); // 2023-06-05
+    // Saturn's rings were edge-on to the Earth on 2025-03-23 and wide open, north face, in 2017.
+    let saturn = |jd: f64| eph.axial_tilt(Body::Saturn, jd, geo).unwrap();
+    assert!(saturn(2_460_757.5).abs() < 0.3, "{}", saturn(2_460_757.5));
+    assert!((saturn(2_458_040.5) - 26.98).abs() < 0.1, "{}", saturn(2_458_040.5)); // 2017-10-14
+    // From the Sun, the Earth's tilt is the Sun's declination: +23.44° at the June solstice.
+    let earth = eph.axial_tilt(Body::Earth, 2_460_116.5, from(Perspective::Heliocentric)).unwrap(); // 2023-06-21
+    assert!((earth - 23.44).abs() < 0.01, "{earth}");
+    // Nothing is tilted towards its own centre.
+    assert_eq!(eph.axial_tilt(Body::Earth, 2_460_116.5, geo), None);
+    assert_eq!(eph.axial_tilt(Body::Sun, 2_460_116.5, from(Perspective::Heliocentric)), None);
+}
+
+/// Extended positions carry phenomena only when asked, and only for bodies that have them.
+#[test]
+fn extended_positions_with_phenomena() {
+    let Some(eph) = eph() else { return };
+    let (jd, geo) = (2_460_000.5, GeoPos::new(51.5, -0.1, 0.0).unwrap());
+    let bodies = [Body::Sun, Body::Moon, Body::Mars, Body::TrueNode];
+    let plain = eph.calc_positions_ext(&bodies, jd, geo, Perspective::Topocentric).unwrap();
+    assert!(plain.iter().all(|p| p.pheno.is_none()));
+    let with = eph.calc_positions_ext_pheno(&bodies, jd, geo, Perspective::Topocentric).unwrap();
+    for (a, b) in plain.iter().zip(&with) {
+        assert_eq!(a.lng, b.lng);
+        assert_eq!(b.pheno.is_some(), b.body != Body::TrueNode, "{}", b.body);
+    }
+    let mars = with[2].pheno.unwrap();
+    let geocentric = eph.phenomena(Body::Mars, jd).unwrap();
+    assert!((mars.magnitude - geocentric.magnitude).abs() < 1e-3);
+    assert_eq!(mars.tilt, geocentric.tilt);
+}

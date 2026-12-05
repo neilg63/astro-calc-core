@@ -159,6 +159,11 @@ strings such as `1990-08-23T12` are accepted by wrapper methods and converted on
 - Phase angle, illuminated fraction, elongation, apparent diameter and magnitude.
 - Minor bodies use the IAU H–G magnitude system; `hg_magnitude` accepts catalogue values
   for bodies that are not built in.
+- Axial tilt of the Sun, Moon and planets to their orbit round their parent, from the IAU rotation axes;
+  over 90° for a body that spins backwards. `axial_tilt` can also give the tilt towards an
+  observer (`TiltReference::Observer`), from any perspective.
+- `calc_positions_ext_pheno` gives positions in all three coordinate systems with each
+  body's phenomena attached, where it has any.
 
 **Design**
 

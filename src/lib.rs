@@ -63,7 +63,7 @@ pub use ingress::{LongitudeCrossing, LongitudeStay};
 pub use models::DeltaTModel;
 pub use nakshatra::{Nakshatra, NakshatraCrossing, NakshatraPosition, NakshatraScheme, NakshatraStay};
 pub use paired::PairedMidpoint;
-pub use pheno::{Phenomena, hg_magnitude, hg_parameters};
+pub use pheno::{Phenomena, TiltReference, hg_magnitude, hg_parameters};
 pub use position::{BodyJdPos, BodyLng, BodyPos, BodyPosEqu, BodyPosExt, BodyPosHor, BodyPosSet, BodyPosition, CoordSystem, Perspective};
 pub use rise_set::{DayTransits, DiscAlignment, Horizon, Refraction, RiseSetOptions, TransitEvent, local_day_start};
 pub use spk::{Calc, CalcEngine, DateRange, EphemFile, Ephemeris, scan_dir};

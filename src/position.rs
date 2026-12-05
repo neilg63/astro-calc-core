@@ -390,6 +390,10 @@ pub struct BodyPosExt {
     pub alt_speed: f64,
     pub dist: f64,
     pub dist_speed: f64,
+    /// Phenomena of the body from the same perspective, where they were asked for (see
+    /// [`Ephemeris::calc_positions_ext_pheno`]) and the body has any.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub pheno: Option<crate::pheno::Phenomena>,
     /// How the position was calculated.
     #[cfg_attr(feature = "serde", serde(default))]
     pub engine: CalcEngine,
@@ -420,6 +424,7 @@ impl BodyPosExt {
             alt_speed: hor.alt_speed,
             dist: ecl.dist,
             dist_speed: ecl.dist_speed,
+            pheno: None,
             engine: ecl.engine,
         }
     }
@@ -570,7 +575,7 @@ impl Frame {
     }
 
     /// Apparent direction (unit vector, true equator of date) and light-time-corrected distance.
-    fn apparent(&self, eph: &Ephemeris, target: i32) -> Result<(Vec3, f64), CalcError> {
+    pub(crate) fn apparent(&self, eph: &Ephemeris, target: i32) -> Result<(Vec3, f64), CalcError> {
         // Light-time iteration (converges to < 1e-12 day within a few passes).
         let mut tau = 0.0;
         let mut p = [0.0; 3];
@@ -1021,8 +1026,16 @@ impl FrameTriple {
             alt_speed,
             dist: d1,
             dist_speed: (d2 - d0) / h2,
+            pheno: None,
             engine: m.engine,
         })
+    }
+
+    /// As [`body_ext`](Self::body_ext), with the body's phenomena where it has any.
+    fn body_ext_pheno(&self, eph: &Ephemeris, body: Body) -> Result<BodyPosExt, CalcError> {
+        let mut pos = self.body_ext(eph, body)?;
+        pos.pheno = self.0[1].phenomena(eph, body).ok();
+        Ok(pos)
     }
 }
 
@@ -1212,6 +1225,15 @@ impl Ephemeris {
         need_horizon(perspective)?;
         let frames = FrameTriple::new(self, jd.into().value(), &geo, perspective)?;
         each_body(bodies, |b| frames.body_ext(self, b), flip_ext)
+    }
+
+    /// As [`calc_positions_ext`](Self::calc_positions_ext), with each body's phenomena
+    /// from the same perspective in [`BodyPosExt::pheno`]. Bodies with no phenomena (the
+    /// lunar nodes and apsides, for example) have `None` there.
+    pub fn calc_positions_ext_pheno(&self, bodies: &[Body], jd: impl Into<JdUt>, geo: GeoPos, perspective: Perspective) -> Result<Vec<BodyPosExt>, CalcError> {
+        need_horizon(perspective)?;
+        let frames = FrameTriple::new(self, jd.into().value(), &geo, perspective)?;
+        each_body(bodies, |b| frames.body_ext_pheno(self, b), flip_ext)
     }
 
     /// Equatorial positions of several bodies at one time.

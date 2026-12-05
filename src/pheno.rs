@@ -1,5 +1,5 @@
 //! Planetary phenomena: phase angle, illuminated fraction, elongation, apparent diameter and
-//! apparent magnitude.
+//! apparent magnitude, and the axial tilt of the body to its own orbit.
 //!
 //! Geometry uses the apparent geocentric direction of the body and of the Sun and the body's
 //! resulting Sun–body–Earth triangle. Magnitudes follow the *Astronomical Almanac* phase laws:
@@ -8,6 +8,12 @@
 //! AstroCalc reference API to 0.001 mag (Saturn to about 0.03 mag). Minor bodies use the IAU
 //! H–G system with parameters from the JPL Small-Body Database.
 //!
+//! The axial tilt (obliquity) is the angle between the body's rotation axis and the pole of
+//! its orbit round its parent at that moment: the Sun for a planet, the Earth for the Moon,
+//! Saturn for Titan. It does not depend on where the body is seen from. The tilt can also
+//! be taken towards an observer instead: see [`TiltReference`]. Rotation axes are the IAU
+//! WGCCRE pole directions (Archinal et al. 2011 and 2018).
+//!
 //! Disc sizes use current IAU radii, so they differ from the reference API where its radii
 //! are outdated (most visibly Pluto).
 
@@ -15,7 +21,7 @@ use crate::body::Body;
 use crate::spk::CalcEngine;
 use crate::error::CalcError;
 use crate::geo::GeoPos;
-use crate::math::{dot, norm};
+use crate::math::{cross, dot, norm};
 use crate::position::{Frame, Perspective};
 use crate::rise_set::radius_km;
 use crate::spk::{AU_KM, Ephemeris};
@@ -36,6 +42,11 @@ pub struct Phenomena {
     pub diameter: f64,
     /// Apparent visual magnitude.
     pub magnitude: f64,
+    /// Axial tilt: the angle between the body's rotation axis and the pole of its orbit
+    /// round its parent ([`TiltReference::Parent`]; the Sun's is to the ecliptic). Over 90°
+    /// for a body that spins backwards. `None` where no rotation axis is known.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub tilt: Option<f64>,
     /// The engine that produced the positions these are derived from.
     #[cfg_attr(feature = "serde", serde(default))]
     pub engine: CalcEngine,
@@ -44,9 +55,62 @@ pub struct Phenomena {
 impl Ephemeris {
     /// Geocentric phenomena of a body.
     pub fn phenomena(&self, body: Body, jd: impl Into<JdUt>) -> Result<Phenomena, CalcError> {
-        let frame = Frame::new(self, jd.into().value(), &GeoPos::default(), Perspective::Geocentric)?;
-        let g = frame.geometry(self, body)?;
+        Frame::new(self, jd.into().value(), &GeoPos::default(), Perspective::Geocentric)?.phenomena(self, body)
+    }
+
+    /// Phenomena of several bodies at one instant.
+    pub fn phenomena_set(&self, bodies: &[Body], jd: impl Into<JdUt>) -> Result<Vec<Phenomena>, CalcError> {
+        let jd = jd.into();
+        bodies.iter().map(|&b| self.phenomena(b, jd)).collect()
+    }
+
+    /// Axial tilt of a body in degrees, measured as `reference` says. `None` for a body
+    /// with no known rotation axis, for one the ephemeris cannot place at that time, and
+    /// for a body seen from its own centre.
+    pub fn axial_tilt(&self, body: Body, jd: impl Into<JdUt>, reference: TiltReference) -> Option<f64> {
+        let jd = jd.into().value();
+        match reference {
+            TiltReference::Parent => axial_tilt(self, body, crate::models::ut_to_tt(self.delta_t_model(), jd)),
+            TiltReference::Observer { perspective, geo } => {
+                if perspective.center() == Some(body) {
+                    return None;
+                }
+                let frame = Frame::new(self, jd, &geo, perspective).ok()?;
+                let (ra, dec, _) = iau_pole(body, frame.tt)?;
+                let (dir, _) = frame.apparent(self, crate::position::naif_id(body)?).ok()?;
+                // The pole on the true equator of date, as the direction is.
+                let pole = crate::math::mat_vec(&frame.eo.npb, pole_vector(ra, dec));
+                Some((-dot(pole, dir)).clamp(-1.0, 1.0).asin().to_degrees())
+            }
+        }
+    }
+}
+
+/// What an axial tilt is measured against.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
+pub enum TiltReference {
+    /// The body's orbit round its parent: the Sun for a planet, the Earth for the Moon, its
+    /// planet for another moon. The angle between the rotation axis and the pole of that
+    /// orbit, 0–180°, over 90° for a body that spins backwards. The Sun's is to the ecliptic.
+    #[default]
+    Parent,
+    /// An observer: how far the body's north pole leans towards them, −90° to +90°, which
+    /// is the latitude on the body that faces the observer. From the Earth this is the
+    /// tilt of Saturn's rings or of the Sun's axis as seen at that moment; from the Sun it
+    /// is the latitude where the Sun is overhead. North is the IAU pole, the one on the
+    /// north side of the solar system's invariable plane, whichever way the body spins.
+    /// `geo` matters only for an observer on the Earth's surface.
+    Observer { perspective: Perspective, geo: GeoPos },
+}
+
+impl Frame {
+    /// Phenomena of a body as seen in this frame.
+    pub(crate) fn phenomena(&self, eph: &Ephemeris, body: Body) -> Result<Phenomena, CalcError> {
+        let g = self.geometry(eph, body)?;
         let diameter = if g.dist > 0.0 { 2.0 * (radius_km(body) / (g.dist * AU_KM)).asin().to_degrees() } else { 0.0 };
+        let tilt = axial_tilt(eph, body, self.tt);
         if body == Body::Sun {
             return Ok(Phenomena {
                 body,
@@ -55,7 +119,8 @@ impl Ephemeris {
                 elongation: 0.0,
                 diameter,
                 magnitude: -26.86 + 5.0 * g.dist.log10(),
-                engine: frame.engine,
+                tilt,
+                engine: self.engine,
             });
         }
         let alpha = g.phase_angle;
@@ -66,15 +131,82 @@ impl Ephemeris {
             elongation: g.elongation,
             diameter,
             magnitude: magnitude(body, alpha, g.helio_dist, g.dist, g.ring_tilt_sin),
-            engine: frame.engine,
+            tilt,
+            engine: self.engine,
         })
     }
+}
 
-    /// Phenomena of several bodies at one instant.
-    pub fn phenomena_set(&self, bodies: &[Body], jd: impl Into<JdUt>) -> Result<Vec<Phenomena>, CalcError> {
-        let jd = jd.into();
-        bodies.iter().map(|&b| self.phenomena(b, jd)).collect()
-    }
+/// Right ascension and declination (degrees, ICRF) of a body's IAU pole at `tt`, and whether
+/// the body spins backwards about it. The IAU pole of a planet is the one north of the
+/// invariable plane, so Venus and Uranus turn clockwise about theirs; Pluto's and the
+/// Moon's are given as the pole of positive rotation.
+fn iau_pole(body: Body, tt: f64) -> Option<(f64, f64, bool)> {
+    let d = tt - 2_451_545.0;
+    let t = d / 36_525.0;
+    Some(match body {
+        Body::Sun => (286.13, 63.87, false),
+        Body::Mercury => (281.0103 - 0.0328 * t, 61.4155 - 0.0049 * t, false),
+        Body::Venus => (272.76, 67.16, true),
+        Body::Earth => (-0.641 * t, 90.0 - 0.557 * t, false),
+        // The linear form of the 2009 report: the 2015 one folds the precession into
+        // long-period terms that this would otherwise need.
+        Body::Mars => (317.681_43 - 0.1061 * t, 52.886_50 - 0.0609 * t, false),
+        Body::Jupiter => (268.056_595 - 0.006_499 * t, 64.495_303 + 0.002_413 * t, false),
+        Body::Saturn => (40.589 - 0.036 * t, 83.537 - 0.004 * t, false),
+        Body::Uranus => (257.311, -15.175, true),
+        Body::Neptune => {
+            let n = (357.85 + 52.316 * t).to_radians();
+            (299.36 + 0.70 * n.sin(), 43.46 - 0.51 * n.cos(), false)
+        }
+        Body::Pluto | Body::Charon => (132.993, -6.163, false),
+        // Moons of other planets, without their small periodic terms.
+        Body::Io => (268.05 - 0.009 * t, 64.50 + 0.003 * t, false),
+        Body::Europa => (268.08 - 0.009 * t, 64.51 + 0.003 * t, false),
+        Body::Ganymede => (268.20 - 0.009 * t, 64.57 + 0.003 * t, false),
+        Body::Callisto => (268.72 - 0.009 * t, 64.83 + 0.003 * t, false),
+        Body::Titan => (39.4827, 83.4279, false),
+        Body::Moon => {
+            // The leading term of the lunar series, which carries the pole round with the node.
+            let e1 = (125.045 - 0.052_992_1 * d).to_radians();
+            (269.9949 + 0.0031 * t - 3.8787 * e1.sin(), 66.5392 + 0.0130 * t + 1.5419 * e1.cos(), false)
+        }
+        _ => return None,
+    })
+}
+
+fn pole_vector(ra: f64, dec: f64) -> [f64; 3] {
+    let (ra, dec) = (ra.to_radians(), dec.to_radians());
+    [dec.cos() * ra.cos(), dec.cos() * ra.sin(), dec.sin()]
+}
+
+/// NAIF ids of the body whose orbit a tilt is measured against, and of the parent it goes
+/// round. The Sun and the Earth are both measured against the ecliptic, the path of the
+/// Earth–Moon barycentre. A moon of another planet needs that planet's satellite file.
+fn orbit_ids(body: Body) -> Option<(i32, i32)> {
+    const SUN: i32 = 10;
+    Some(match body {
+        Body::Sun | Body::Earth => (3, SUN),
+        Body::Moon => (301, 399),
+        Body::Io => (501, 599),
+        Body::Europa => (502, 599),
+        Body::Ganymede => (503, 599),
+        Body::Callisto => (504, 599),
+        Body::Titan => (606, 699),
+        Body::Charon => (901, 999),
+        _ => (crate::position::naif_id(body)?, SUN),
+    })
+}
+
+/// The angle between a body's rotation axis and the pole of its orbit round its parent at
+/// `tt`, in degrees.
+fn axial_tilt(eph: &Ephemeris, body: Body, tt: f64) -> Option<f64> {
+    let (ra, dec, backwards) = iau_pole(body, tt)?;
+    let (target, parent) = orbit_ids(body)?;
+    let tdb = tt + crate::models::tdb_minus_tt(tt) / 86_400.0;
+    let (r, v) = eph.relative(target, parent, tdb).ok()?;
+    let angle = angle_between(pole_vector(ra, dec), cross(r, v));
+    Some(if backwards { 180.0 - angle } else { angle })
 }
 
 /// Geometry needed for phenomena.

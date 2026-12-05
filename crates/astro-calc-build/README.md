@@ -24,7 +24,7 @@ astro-calc-build install -d /srv/astro/data         # choose a tier interactivel
 `install`, `info` and `stations` take the data folder with `-d` / `--data-dir`: any path,
 relative, absolute or `~/…`. It can also be given as a plain argument, and `ASTRO_DATA_DIR`
 supplies it when omitted. Point the apps that read the data at the same folder: for
-astro-calc-api, set `ASTRO_DATA_DIR` to it.
+[astro-calc-api](https://github.com/neilg63/astro-calc-api), set `ASTRO_DATA_DIR` to it.
 
 ## Tiers
 
