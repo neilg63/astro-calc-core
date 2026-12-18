@@ -87,6 +87,15 @@ strings such as `1990-08-23T12` are accepted by wrapper methods and converted on
 - A raised or lowered horizon, and the dip of the horizon for an elevated observer.
 - Geocentric positions and bodies projected onto the ecliptic, including the traditional
   Hindu rising.
+- A whole local day's rise, set and transits of the Sun and Moon in one call.
+
+**Solar time**
+
+- Solar noon for any place and day: the Sun's upper meridian transit, whether or not it is
+  above the horizon.
+- Solar midnight, and the last or next solar noon or midnight from any moment: steady
+  reference points for a day's series.
+- The equation of time, and apparent (sundial) solar time at a place.
 
 **Transposed positions and transits**
 
