@@ -46,6 +46,17 @@ pub enum TimeError {
     OutOfRange(f64),
     #[error("cannot parse date-time: {0}")]
     Parse(String),
+    /// A moment given in Terrestrial Time lies outside the dates ΔT is supported over, so
+    /// it cannot be related to Universal Time. `start` and `end` are that range as Julian
+    /// Days of Universal Time.
+    #[error("Terrestrial Time {jd} is outside the range in which it can be related to Universal Time (Julian Days {start} to {end})")]
+    OutsideDeltaTRange { jd: f64, start: f64, end: f64 },
+}
+
+impl From<delta_t::OutsideDeltaTRange> for TimeError {
+    fn from(e: delta_t::OutsideDeltaTRange) -> Self {
+        Self::OutsideDeltaTRange { jd: e.jd.value(), start: e.start.value(), end: e.end.value() }
+    }
 }
 
 /// Failure to read or evaluate an SPK ephemeris.

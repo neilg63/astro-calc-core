@@ -207,7 +207,7 @@ fn iso_strings_are_completed_and_converted_once() {
     let jd = JdUt::from_iso("1990-08-23T12").unwrap();
     assert_eq!(jd.to_iso().unwrap(), "1990-08-23T12:00:00");
     assert_eq!(JdUt::from_iso("1996-01-12T11:25:00").unwrap().value(), 2450094.9756944445);
-    assert_eq!("1996-01-12T11:25".parse::<JdUt>().unwrap().value(), 2450094.9756944445);
+    assert_eq!(JdUt::from_iso("1996-01-12T11:25").unwrap().value(), 2450094.9756944445);
     assert_eq!(JdUt::from_iso("2024-01").unwrap().to_iso().unwrap(), "2024-01-01T00:00:00");
     assert_eq!(JdUt::from_iso("2024").unwrap().to_iso().unwrap(), "2024-01-01T00:00:00");
     assert_eq!(JdUt::from_iso("2450094.5").unwrap().value(), 2450094.5);
@@ -230,4 +230,31 @@ fn transposed_points_remember_their_source() {
     assert_eq!("Transposed:Jupiter".parse::<Body>().unwrap(), Body::transposed(Body::Jupiter));
     assert_eq!("tp:hip:32349".parse::<Body>().unwrap().source(), Some(Body::catalog(Catalog::Hipparcos, 32_349)));
     assert!("tp:nothing".parse::<Body>().is_err() && Body::Sun.source().is_none());
+}
+
+#[test]
+fn terrestrial_time_is_universal_time_plus_delta_t() {
+    let model = DeltaTModel::Observed;
+    // 2020-01-01T00:00 UT: ΔT was a little over 69 seconds
+    let ut = JdUt::from_iso("2020-01-01").unwrap();
+    let tt = JdTt::from_ut_with(ut, model);
+    let ahead = (tt.value() - ut.value()) * 86_400.0;
+    assert!((69.0..70.0).contains(&ahead), "{ahead}");
+    assert!((tt.days_ahead_of(tt.to_ut_with(model)) * 86_400.0 - ahead).abs() < 1e-3);
+    assert_eq!(JdTt::from_ut(ut), tt);
+    // and back again, across the whole span of the models
+    for iso in ["-1000-06-01", "0001-01-01", "1000-01-01", "1700-03-01", "1900-01-01", "2020-01-01", "2200-01-01"] {
+        let ut = JdUt::from_iso(iso).unwrap();
+        let back = JdTt::from_ut_with(ut, model).to_ut_with(model);
+        assert!((back.value() - ut.value()).abs() * 86_400.0 < 1e-3, "{iso}");
+    }
+    // a time already in TT is taken as it is
+    assert_eq!(JdTt::new(J2000).centuries_since_j2000(), 0.0);
+    // ΔT grows into the past: hours by 1 CE
+    let year_1 = JdUt::from_iso("0001-01-01").unwrap();
+    assert!(JdTt::from_ut_with(year_1, model).days_ahead_of(year_1) * 86_400.0 > 2.0 * 3600.0);
+    // the regression model is a model too, and differs a little in the 19th century
+    let old = JdUt::from_iso("1880-01-01").unwrap();
+    let apart = JdTt::from_ut_with(old, DeltaTModel::AstroCalcApi).days_since(JdTt::from_ut_with(old, model)) * 86_400.0;
+    assert!(apart.abs() < 5.0, "{apart}");
 }

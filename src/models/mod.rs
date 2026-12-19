@@ -7,12 +7,12 @@
 //! * Earth rotation angle and GMST (IERS Conventions 2010, ch. 5)
 //! * Formulae and coefficients cross-checked against ERFA (BSD-3-Clause), see NOTICE.
 
-#[allow(clippy::approx_constant)]
-mod delta_t_table;
 mod delta_t_api_table;
 mod nut00b_table;
 
 use std::f64::consts::TAU;
+
+use delta_t::{DeltaT, DeltaTBasis, JdUt, ObservedDeltaT};
 
 use crate::math::{Mat3, Vec3, mat_mul, rot_x, rot_z};
 
@@ -31,22 +31,6 @@ fn centuries(jd: f64) -> f64 {
 // ---------------------------------------------------------------------------------------------
 // Time scales
 // ---------------------------------------------------------------------------------------------
-
-/// Decimal year for a Julian Day (good enough for ΔT interpolation).
-#[inline]
-fn decimal_year(jd: f64) -> f64 {
-    2000.0 + (jd - 2_451_544.5) / 365.2425
-}
-
-/// Long-term parabola of Morrison & Stephenson (2004): ΔT ≈ −20 + 32 u², u = (y − 1820)/100.
-#[inline]
-fn delta_t_parabola(year: f64) -> f64 {
-    let u = (year - 1820.0) / 100.0;
-    -20.0 + 32.0 * u * u
-}
-
-/// Half the long-term acceleration of ΔT implied by the parabola (s/yr²).
-const DT_HALF_ACCEL: f64 = 32.0 / 10_000.0;
 
 /// Which ΔT values to use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -70,42 +54,10 @@ fn interpolate(table: &[(f64, f64)], x: f64) -> f64 {
     v0 + (v1 - v0) * (x - x0) / (x1 - x0)
 }
 
-/// ΔT in seconds before the observed table: the polynomial expressions of Espenak & Meeus
-/// (Five Millennium Canon of Solar Eclipses, NASA/TP-2006-214141), which follow the
-/// historical eclipse record of Morrison & Stephenson (2004) from 500 BC, and the long-term
-/// parabola before that.
-fn delta_t_historic(y: f64) -> f64 {
-    let poly = |u: f64, c: &[f64]| c.iter().rev().fold(0.0, |acc, &k| acc * u + k);
-    if y < -500.0 {
-        delta_t_parabola(y)
-    } else if y < 500.0 {
-        poly(y / 100.0, &[10583.6, -1014.41, 33.78311, -5.952053, -0.1798452, 0.022174192, 0.0090316521])
-    } else if y < 1600.0 {
-        poly((y - 1000.0) / 100.0, &[1574.2, -556.01, 71.23472, 0.319781, -0.8503463, -0.005050998, 0.0083572073])
-    } else {
-        poly(y - 1600.0, &[120.0, -0.9808, -0.01532, 1.0 / 7129.0])
-    }
-}
-
-/// ΔT = TT − UT1 in seconds, observed model (see [`DeltaTModel::Observed`]).
+/// ΔT = TT − UT1 in seconds, observed model (see [`DeltaTModel::Observed`]): the values of
+/// the `delta-t` crate.
 pub fn delta_t(jd_ut: f64) -> f64 {
-    use delta_t_table::DELTA_T_TABLE as T;
-    let y = decimal_year(jd_ut);
-    let (first_y, first_v) = T[0];
-    let (last_y, last_v) = T[T.len() - 1];
-    if y <= first_y {
-        // Join the historical polynomials to the table, fading the small step out over a century.
-        let step = first_v - delta_t_historic(first_y);
-        return delta_t_historic(y) + step * (1.0 - (first_y - y) / 100.0).max(0.0);
-    }
-    if y >= last_y {
-        // Last year's mean rate plus the long-term acceleration.
-        let (py, pv) = T[T.len() - 13];
-        let rate = (last_v - pv) / (last_y - py);
-        let dy = y - last_y;
-        return last_v + rate * dy + DT_HALF_ACCEL * dy * dy;
-    }
-    interpolate(&T, y)
+    ObservedDeltaT::seconds_at(jd_ut)
 }
 
 /// ΔT = TT − UT1 in seconds for the chosen model.
@@ -120,6 +72,36 @@ pub fn delta_t_with(model: DeltaTModel, jd_ut: f64) -> f64 {
                 interpolate(&A, jd_ut)
             }
         }
+    }
+}
+
+impl DeltaTModel {
+    /// What ΔT at a moment rests on: a historical model, observed values, or a forecast
+    /// carried forward from the last of them.
+    pub fn basis(self, jd: JdUt) -> DeltaTBasis {
+        ObservedDeltaT::basis(jd)
+    }
+
+    /// The moment of the last observed value, after which ΔT is a forecast.
+    pub fn observed_until(self) -> JdUt {
+        ObservedDeltaT::table_end()
+    }
+
+    /// The moments ΔT is supported between: from 720 BC to a century past the last observed
+    /// value. A moment given in Terrestrial Time outside them is not converted.
+    pub fn range(self) -> (JdUt, JdUt) {
+        ObservedDeltaT::range()
+    }
+}
+
+/// A model is a source of ΔT for [`crate::JdTt::from_ut_with`] and `to_ut_with`.
+impl DeltaT for DeltaTModel {
+    fn seconds(&self, jd: JdUt) -> f64 {
+        delta_t_with(*self, jd.0)
+    }
+
+    fn range(&self) -> Option<(JdUt, JdUt)> {
+        Some(DeltaTModel::range(*self))
     }
 }
 

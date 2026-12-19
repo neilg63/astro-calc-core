@@ -9,9 +9,11 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use crate::error::EphemError;
+use crate::error::{EphemError, TimeError};
 use crate::math::{Vec3, add, scale, sub};
 use crate::models::DeltaTModel;
+use crate::time::{JdTt, JdUt};
+use delta_t::DeltaT;
 
 /// Seconds per day.
 const DAY_S: f64 = 86_400.0;
@@ -355,6 +357,28 @@ impl Ephemeris {
 
     pub fn delta_t_model(&self) -> DeltaTModel {
         self.delta_t_model
+    }
+
+    /// ΔT in seconds at a moment: how far Terrestrial Time is ahead of Universal Time, by
+    /// the model of this ephemeris.
+    pub fn delta_t(&self, jd: impl Into<JdUt>) -> f64 {
+        self.delta_t_model.seconds(jd.into())
+    }
+
+    /// The Terrestrial Time of a moment in Universal Time, as the calculations take it.
+    pub fn terrestrial_time(&self, jd: impl Into<JdUt>) -> JdTt {
+        JdTt::from_ut_with(jd.into(), self.delta_t_model)
+    }
+
+    /// The Universal Time of a moment in Terrestrial Time. Every calculation takes Universal
+    /// Time, so this is how one is asked for at a moment known in Terrestrial Time, as from
+    /// an ephemeris service or a table of eclipses.
+    ///
+    /// Fails outside the range ΔT is supported over ([`DeltaTModel::range`]): from 720 BC to
+    /// a century past the last observed value. Beyond it ΔT is a guess of hours or days,
+    /// and no Universal Time is given.
+    pub fn universal_time(&self, tt: JdTt) -> Result<JdUt, TimeError> {
+        Ok(tt.try_to_ut_with(self.delta_t_model)?)
     }
 
     /// NAIF ids of all targets available.

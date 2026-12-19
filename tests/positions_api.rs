@@ -71,3 +71,35 @@ fn observed_delta_t_is_sane() {
     assert!((api - 72.5).abs() < 0.1);
     assert!(delta_t(2506147.5) > 100.0 && delta_t(2506147.5) < 160.0); // 2149
 }
+
+#[test]
+fn an_ephemeris_converts_between_the_time_scales() {
+    let Some(eph) = eph() else { return };
+    let ut = JdUt::from_iso("2020-01-01").unwrap();
+    let tt = eph.terrestrial_time(ut);
+    assert!((tt.days_ahead_of(ut) * 86_400.0 - eph.delta_t(ut)).abs() < 1e-4);
+    assert!((69.0..70.0).contains(&eph.delta_t(ut)));
+    assert!((eph.universal_time(tt).unwrap().value() - ut.value()).abs() * 86_400.0 < 1e-3);
+    // by the model the ephemeris was given
+    let Some(other) = self::eph().map(|e| e.with_delta_t_model(DeltaTModel::AstroCalcApi)) else { return };
+    let old = JdUt::from_iso("1880-01-01").unwrap();
+    assert!((other.delta_t(old) - eph.delta_t(old)).abs() > 0.01);
+    assert!((other.universal_time(other.terrestrial_time(old)).unwrap().value() - old.value()).abs() * 86_400.0 < 1e-3);
+    // what a value rests on
+    let model = eph.delta_t_model();
+    assert_eq!(model.basis(JdUt::from_iso("1000-01-01").unwrap()), DeltaTBasis::Historical);
+    assert_eq!(model.basis(ut), DeltaTBasis::Observed);
+    assert_eq!(model.basis(JdUt::from_iso("2100-01-01").unwrap()), DeltaTBasis::Forecast);
+    assert_eq!(model.basis(model.observed_until().add_days(1.0)), DeltaTBasis::Forecast);
+    assert_eq!(model.basis(JdUt::from_iso("-0700-01-01").unwrap()), DeltaTBasis::Historical);
+    assert_eq!(model.basis(JdUt::from_iso("2300-01-01").unwrap()), DeltaTBasis::Extrapolated);
+    // A moment in Terrestrial Time outside the range is not given a Universal Time, though
+    // one in Universal Time is still taken to Terrestrial Time, as the calculations need.
+    let (start, end) = model.range();
+    for ut in [start.add_days(-400.0), end.add_days(400.0)] {
+        let refused = eph.universal_time(eph.terrestrial_time(ut));
+        assert!(matches!(refused, Err(TimeError::OutsideDeltaTRange { .. })), "{refused:?}");
+    }
+    assert!(eph.universal_time(eph.terrestrial_time(start.add_days(1.0))).is_ok());
+    assert!(eph.universal_time(eph.terrestrial_time(end.add_days(-1.0))).is_ok());
+}

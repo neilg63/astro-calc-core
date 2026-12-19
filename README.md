@@ -516,7 +516,7 @@ astro-calc-core = { version = "0.1", features = ["analytic"] }
 | Morrison & Stephenson (2004) | Long-term ΔT outside the observed range |
 | Bretagnon & Francou (1988), VSOP87, as distributed by IMCCE | Analytical series for the Sun and planets (feature `analytic`) |
 | Chapront & Francou (2003), ELP/MPP02, as distributed by Paris Observatory | Analytical series for the Moon (feature `analytic`) |
-| Espenak & Meeus (2006), Five Millennium Canon of Solar Eclipses | ΔT before 1657 |
+| Morrison, Stephenson, Hohenkerk & Zawilski (2021), Addendum 2020 to "Measurement of the Earth's rotation: 720 BC to AD 2015", Proc. R. Soc. A 477 | ΔT from 720 BC to 1657 |
 | Hipparcos, the New Reduction (van Leeuwen 2007), via NASA HEASARC | Star positions, proper motions and parallaxes |
 | [IAU Catalog of Star Names](https://www.iau.org/public/themes/naming_stars/) (IAU Working Group on Star Names) | Star names and visual magnitudes |
 | Reid & Brunthaler (2004) | Position of the Galactic Centre (Sgr A*) |

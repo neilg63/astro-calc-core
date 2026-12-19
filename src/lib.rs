@@ -61,6 +61,7 @@ pub use hypothetical::{Equinox, OrbitalElements};
 pub use houses::{Angles, GauquelinSectors, HouseSystem, Houses, angles, ascendant, gauquelin_sectors, house_sets, houses};
 pub use indian_time::{IndianDay, SolarDayKind};
 pub use ingress::{LongitudeCrossing, LongitudeStay};
+pub use delta_t::{DeltaT, DeltaTBasis};
 pub use models::DeltaTModel;
 pub use nakshatra::{Nakshatra, NakshatraCrossing, NakshatraPosition, NakshatraScheme, NakshatraStay};
 pub use paired::PairedMidpoint;
@@ -71,7 +72,7 @@ pub use solar_time::SunMoonTransits;
 pub use spk::{Calc, CalcEngine, DateRange, EphemFile, Ephemeris, scan_dir};
 pub use stars::{Star, named_stars, star_by_hip, star_by_name};
 pub use station_table::StationTable;
-pub use time::{J2000, JdTt, JdUt};
+pub use time::{FromIsoString, J2000, JdTt, JdUt};
 pub use transposed::{TransposedTransits, transposed_point_transit_days, transposed_point_transits, transposed_position};
 
 #[cfg(test)]

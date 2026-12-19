@@ -11,7 +11,9 @@ Affected files: src/models/mod.rs (IAU 2006 precession, IAU 2000B
 nutation arguments, ERA/GMST, WGS84), models/nut00b_table.rs, position.rs (light deflection and
 aberration formulae).
 
-ΔT data: US Naval Observatory (public domain), models/delta_t_table.rs.
+ΔT data, through the delta-t crate: US Naval Observatory (public domain) from 1657;
+before then the spline of Morrison, Stephenson, Hohenkerk & Zawilski (2021),
+https://doi.org/10.1098/rspa.2020.0776, as published by HM Nautical Almanac Office.
 Planetary ephemeris: JPL DE440 (public domain), not redistributed; see data/README.
 
 Star positions for star-based ayanamshas: Hipparcos new reduction (van Leeuwen 2007, ESA),
