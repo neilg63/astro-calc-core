@@ -47,7 +47,7 @@ pub mod time;
 pub mod transposed;
 
 pub use aspects::{
-    AspectOrb, AspectPeriod, AspectResult, BodyAspect, ChartKind, ChartSubject, ProgressionOptions, TROPICAL_YEAR, aspect_orb,
+    AspectOrb, AspectPeriod, AspectResult, BodyAspect, ChartKind, ChartSubject, ProgressionOptions, TROPICAL_YEAR, YearLength, aspect_orb,
     aspect_orbs, aspects_between, best_aspect, harmonic_longitude, match_aspects, separation,
 };
 pub use ayanamsha::{Ayanamsha, to_sidereal};

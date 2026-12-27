@@ -28,6 +28,69 @@ use crate::time::JdUt;
 /// Mean tropical year in days, the default "day for a year" ratio of secondary progressions.
 pub const TROPICAL_YEAR: f64 = 365.242_19;
 
+/// The length of the year that a day of progression stands for.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum YearLength {
+    /// The mean tropical year, [`TROPICAL_YEAR`]: 365.24219 days.
+    #[default]
+    Tropical,
+    /// The Julian year, 365.25 days.
+    Julian,
+    /// The mean year of the Gregorian calendar, 365.2425 days.
+    Gregorian,
+    /// Any other number of days.
+    Days(f64),
+}
+
+impl YearLength {
+    /// The named years.
+    pub const NAMED: [Self; 3] = [Self::Tropical, Self::Julian, Self::Gregorian];
+
+    /// The year of a number of days: one of the named years if it is exactly that long.
+    pub fn of_days(days: f64) -> Self {
+        Self::NAMED.into_iter().find(|year| year.days() == days).unwrap_or(Self::Days(days))
+    }
+
+    pub const fn days(self) -> f64 {
+        match self {
+            Self::Tropical => TROPICAL_YEAR,
+            Self::Julian => 365.25,
+            Self::Gregorian => 365.242_5,
+            Self::Days(days) => days,
+        }
+    }
+
+    /// `tropical`, `julian` or `gregorian`; none for a year given in days.
+    pub const fn key(self) -> Option<&'static str> {
+        match self {
+            Self::Tropical => Some("tropical"),
+            Self::Julian => Some("julian"),
+            Self::Gregorian => Some("gregorian"),
+            Self::Days(_) => None,
+        }
+    }
+}
+
+/// Parses `tropical`, `julian`, `gregorian` or a number of days from 360 to 370. Nothing
+/// is the tropical year.
+impl std::str::FromStr for YearLength {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let key = s.trim().to_ascii_lowercase();
+        if key.is_empty() {
+            return Ok(Self::Tropical);
+        }
+        if let Some(year) = Self::NAMED.into_iter().find(|year| year.key() == Some(key.as_str())) {
+            return Ok(year);
+        }
+        match key.parse::<f64>() {
+            Ok(days) if (360.0..=370.0).contains(&days) => Ok(Self::of_days(days)),
+            _ => Err(format!("unknown year: {s} (use tropical, julian, gregorian or a number of days from 360 to 370)")),
+        }
+    }
+}
+
 /// Times found by the period search are refined to this many days (about 9 seconds).
 const TIME_TOL: f64 = 1e-4;
 
@@ -144,6 +207,14 @@ pub struct ProgressionOptions {
 impl Default for ProgressionOptions {
     fn default() -> Self {
         Self { perspective: Perspective::Geocentric, year_days: TROPICAL_YEAR, step_days: 30.0 }
+    }
+}
+
+impl ProgressionOptions {
+    /// With a year of another length.
+    pub fn with_year(mut self, year: YearLength) -> Self {
+        self.year_days = year.days();
+        self
     }
 }
 

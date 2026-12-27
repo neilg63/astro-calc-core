@@ -199,3 +199,16 @@ fn a_harmonic_multiplies_every_longitude_before_aspects_are_sought() {
     assert_eq!(in_pairs.matches.iter().map(|m| m.a).collect::<Vec<_>>(), expected);
     assert_eq!(AspectCriteria::new(&sun, &sun, &conjunction).harmonic, 1.0);
 }
+
+#[test]
+fn a_year_of_progression_has_a_name_or_a_number_of_days() {
+    use astro_calc_core::{ProgressionOptions, TROPICAL_YEAR, YearLength};
+    assert_eq!("".parse(), Ok(YearLength::Tropical));
+    assert_eq!(" Julian ".parse(), Ok(YearLength::Julian));
+    assert_eq!("365.2425".parse(), Ok(YearLength::Gregorian));
+    assert_eq!("360".parse(), Ok(YearLength::Days(360.0)));
+    assert!("12".parse::<YearLength>().is_err() && "solar".parse::<YearLength>().is_err());
+    assert_eq!((YearLength::default().days(), YearLength::Julian.days(), YearLength::Gregorian.days()), (TROPICAL_YEAR, 365.25, 365.2425));
+    assert_eq!((YearLength::Julian.key(), YearLength::Days(360.0).key()), (Some("julian"), None));
+    assert_eq!(ProgressionOptions::default().with_year(YearLength::Julian).year_days, 365.25);
+}
