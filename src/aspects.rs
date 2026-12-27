@@ -48,6 +48,13 @@ pub fn separation(lng_a: f64, lng_b: f64) -> f64 {
     lng_a.to_360().angle(lng_b.to_360()).abs()
 }
 
+/// A longitude as it stands in a harmonic chart: multiplied by the harmonic round the circle,
+/// so that 100° is 140° in the 5th. The first harmonic is the chart as it is.
+#[inline]
+pub fn harmonic_longitude(lng: f64, harmonic: f64) -> f64 {
+    if harmonic == 1.0 { lng } else { lng.to_360().multiply(harmonic).degrees() }
+}
+
 /// All aspects from `targets` that the two longitudes make, in the order of `targets`.
 /// Several can match at once when orbs overlap.
 pub fn match_aspects(lng_a: f64, lng_b: f64, targets: &[AspectOrb]) -> Vec<AspectResult> {

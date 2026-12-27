@@ -118,6 +118,10 @@ pub struct AspectCriteria {
     pub at: Option<JdUt>,
     /// Days of real life represented by one day of progression. Default [`TROPICAL_YEAR`].
     pub year_days: f64,
+    /// The harmonic of the charts compared: every longitude is multiplied by it round the
+    /// circle before aspects are looked for, so that in the 5th harmonic 72° apart is a
+    /// conjunction. Default 1, the charts as they are.
+    pub harmonic: f64,
 }
 
 impl AspectCriteria {
@@ -133,7 +137,19 @@ impl AspectCriteria {
             kind_b: ChartKind::Natal,
             at: None,
             year_days: TROPICAL_YEAR,
+            harmonic: 1.0,
         }
+    }
+
+    /// Compares the charts in a harmonic: see [`harmonic`](Self::harmonic).
+    pub fn in_harmonic(mut self, harmonic: f64) -> Self {
+        self.harmonic = harmonic;
+        self
+    }
+
+    /// A longitude as it stands in the harmonic.
+    fn harmonic_lng(&self, lng: f64) -> f64 {
+        crate::aspects::harmonic_longitude(lng, self.harmonic)
     }
 
     /// Uses charts of the given kinds as they stand on the real date `at`.
@@ -246,7 +262,7 @@ impl Ephemeris {
         let jds: Vec<f64> = points.iter().map(|p| p.0).collect();
         in_date_order(&jds, |i| {
             let (jd, geo) = points[i];
-            Ok(self.calc_longitudes(bodies, jd, geo, c.perspective, c.ayanamsha)?.iter().map(|l| l.lng).collect())
+            Ok(self.calc_longitudes(bodies, jd, geo, c.perspective, c.ayanamsha)?.iter().map(|l| c.harmonic_lng(l.lng)).collect())
         })
     }
 
@@ -327,7 +343,7 @@ impl Ephemeris {
         let source_lngs: Vec<f64> = self
             .calc_longitudes(&criteria.bodies_a, source_jd, source.geo, criteria.perspective, criteria.ayanamsha)?
             .iter()
-            .map(|l| l.lng)
+            .map(|l| criteria.harmonic_lng(l.lng))
             .collect();
         let points: Vec<_> = targets.iter().map(|t| (criteria.chart_jd(t.jd.value(), criteria.kind_b), t.geo)).collect();
         let jds: Vec<f64> = points.iter().map(|p| p.0).collect();
@@ -335,7 +351,7 @@ impl Ephemeris {
         let done = in_date_order(&jds, |i| -> Result<Vec<AspectHit>, CalcError> {
             let (jd, geo) = points[i];
             let lngs: Vec<f64> =
-                self.calc_longitudes(&criteria.bodies_b, jd, geo, criteria.perspective, criteria.ayanamsha)?.iter().map(|l| l.lng).collect();
+                self.calc_longitudes(&criteria.bodies_b, jd, geo, criteria.perspective, criteria.ayanamsha)?.iter().map(|l| criteria.harmonic_lng(l.lng)).collect();
             Ok(criteria.hits(&source_lngs, &lngs))
         });
         let mut out = AspectMatches { matches: Vec::new(), errors: Vec::new() };

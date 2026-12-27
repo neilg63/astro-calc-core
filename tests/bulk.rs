@@ -170,3 +170,32 @@ fn progressed_charts_use_a_day_for_a_year() {
     let births = eph.aspects_one_to_many(source, targets, &AspectCriteria::new(&bodies, &bodies, &orbs)).unwrap();
     assert_ne!(found.matches, births.matches);
 }
+
+#[test]
+fn a_harmonic_multiplies_every_longitude_before_aspects_are_sought() {
+    let Some(eph) = eph() else { return };
+    let items = records(400);
+    let (source, targets) = items.split_first().unwrap();
+    let sun = [Body::Sun];
+    let conjunction = aspect_orbs(&[(0.0, 1.0)]);
+    // In the 5th harmonic two Suns are conjunct when they stand a multiple of 72° apart.
+    let fifth = AspectCriteria::new(&sun, &sun, &conjunction).in_harmonic(5.0);
+    let found = eph.aspects_one_to_many(source, targets, &fifth).unwrap();
+    let from = lngs(&eph, &sun, source)[0];
+    let expected: Vec<usize> = targets.iter().filter(|t| separation(from * 5.0, lngs(&eph, &sun, t)[0] * 5.0) <= 1.0).map(|t| t.key).collect();
+    assert!(expected.len() > 1 && expected.len() < targets.len());
+    assert_eq!(found.matches.iter().map(|m| m.b).collect::<Vec<_>>(), expected);
+    // The hits give the longitudes as they stand in the harmonic.
+    let hit = &found.matches[0].hits[0];
+    assert!(separation(hit.lng_a, from * 5.0) < 1e-9);
+    // Some of those found are quintiles in the charts themselves, which the first harmonic does not call a conjunction.
+    let first = eph.aspects_one_to_many(source, targets, &AspectCriteria::new(&sun, &sun, &conjunction)).unwrap();
+    assert!(first.matches.len() < found.matches.len());
+    // Pairs and the search of one list go by the harmonic too.
+    let pairs: Vec<_> = items.chunks(2).map(|p| (p[0], p[1])).collect();
+    let in_pairs = eph.aspects_in_pairs(&pairs, &fifth);
+    let expected: Vec<usize> =
+        pairs.iter().filter(|(a, b)| separation(lngs(&eph, &sun, a)[0] * 5.0, lngs(&eph, &sun, b)[0] * 5.0) <= 1.0).map(|(a, _)| a.key).collect();
+    assert_eq!(in_pairs.matches.iter().map(|m| m.a).collect::<Vec<_>>(), expected);
+    assert_eq!(AspectCriteria::new(&sun, &sun, &conjunction).harmonic, 1.0);
+}
