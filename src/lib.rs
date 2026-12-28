@@ -24,6 +24,7 @@ pub mod ayanamsha;
 pub mod body;
 pub mod bulk;
 pub mod derived;
+pub mod eclipse;
 pub mod error;
 pub mod events;
 pub mod geo;
@@ -54,6 +55,10 @@ pub use ayanamsha::{Ayanamsha, to_sidereal};
 pub use bulk::{AspectCriteria, AspectHit, AspectMatch, AspectMatches, BulkCharts, ChartInput, ChartOptions, KeyedChart, KeyedError};
 pub use body::{Body, BodyKind, Catalog, SourceTag, parse_body_list, parse_body_list_for};
 pub use derived::{Angle, Derived, DerivedId, DerivedRegistry, Ref};
+pub use eclipse::{
+    Contacts, Eclipse, EclipseChoice, EclipseSearch, GeoPoint, LocalLunarEclipse, LocalMoment, LocalSolarEclipse, LunarEclipse, LunarEclipseType, SolarEclipse,
+    SolarEclipseType, SolarTransit, TransitSearch,
+};
 pub use error::{BodyParseError, CalcError, DerivedError, EphemError, GeoError, TimeError};
 pub use events::{JdSpeed, Karana, KaranaEvent, KaranaName, MoonPhase, MoonPhaseEvent, Paksha, Station, StationKind, StationSet, Tithi, TithiEvent, Yoga, YogaEvent};
 pub use geo::GeoPos;

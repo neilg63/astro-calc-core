@@ -282,6 +282,7 @@ pub(crate) fn radius_km(body: Body) -> f64 {
     match body {
         Body::Sun => 696_000.0,
         Body::Moon => 1_738.0,
+        Body::Earth => 6_371.0,
         Body::Mercury => 2_439.7,
         Body::Venus => 6_051.8,
         Body::Mars => 3_396.2,
@@ -290,6 +291,14 @@ pub(crate) fn radius_km(body: Body) -> f64 {
         Body::Uranus => 25_559.0,
         Body::Neptune => 24_764.0,
         Body::Pluto => 1_188.3,
+        // Mean radii of the major moons, from the JPL planetary satellite physical parameters.
+        Body::Io => 1_821.6,
+        Body::Europa => 1_560.8,
+        Body::Ganymede => 2_634.1,
+        Body::Callisto => 2_410.3,
+        Body::Titan => 2_574.7,
+        Body::Triton => 1_353.4,
+        Body::Charon => 606.0,
         // Mean radii from the JPL Small-Body Database.
         Body::Ceres => 469.7,
         Body::Pallas => 256.5,
