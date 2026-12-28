@@ -643,6 +643,21 @@ impl<'a> EclipseSearch<'a> {
         found.truncate(count);
         Ok(found)
     }
+
+    /// The last `count` eclipses before `before`, in order of time.
+    pub fn previous(&self, before: f64, count: usize) -> Result<Vec<Eclipse>, CalcError> {
+        const YEAR: f64 = 365.25;
+        let mut found: Vec<Eclipse> = Vec::new();
+        let mut end = before - TIME_TOL;
+        while found.len() < count {
+            let start = end - YEAR * ((count - found.len()) as f64 / 2.0).clamp(1.0, 20.0);
+            let mut earlier = self.between(start, end)?;
+            earlier.append(&mut found);
+            found = earlier;
+            end = start - TIME_TOL;
+        }
+        Ok(found.split_off(found.len() - count))
+    }
 }
 
 // ---- Bodies crossing the Sun, from the Earth, the Moon or a planet ----
@@ -855,5 +870,21 @@ impl<'a> TransitSearch<'a> {
         }
         found.truncate(count);
         Ok(found)
+    }
+
+    /// The last `count` crossings before `before`, in order of time, looking no earlier than `since`.
+    pub fn previous(&self, bodies: &[Body], before: f64, count: usize, since: f64) -> Result<Vec<SolarTransit>, CalcError> {
+        const SPAN: f64 = 25.0 * 365.25;
+        let since = since.max(self.limits().0);
+        let mut found: Vec<SolarTransit> = Vec::new();
+        let mut end = before - TIME_TOL;
+        while found.len() < count && end > since {
+            let start = (end - SPAN).max(since);
+            let mut earlier = self.between(bodies, start, end)?;
+            earlier.append(&mut found);
+            found = earlier;
+            end = start - TIME_TOL;
+        }
+        Ok(found.split_off(found.len().saturating_sub(count)))
     }
 }

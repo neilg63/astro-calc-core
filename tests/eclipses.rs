@@ -202,3 +202,23 @@ fn crossings_of_the_sun_from_other_worlds() {
     let inner = saturn.between(&[Body::Mercury, Body::Venus, Body::Mars], century.0, century.0 + 7305.0).unwrap();
     assert!(!inner.is_empty() && inner.iter().all(|t| !t.is_eclipse() && t.sun_radius < 0.04), "{inner:?}");
 }
+
+#[test]
+fn the_last_few_before_a_date() {
+    let Some(eph) = eph() else { return };
+    let search = EclipseSearch::new(&eph, EclipseChoice::All);
+    let all = search.between(SPAN.0, SPAN.1).unwrap();
+    // The three before 2024-01-01 are the 6th to the 8th of the twelve; with those after, they run on without a gap.
+    let mid = 2_460_310.5;
+    let before = search.previous(mid, 3).unwrap();
+    assert_eq!(before, all[5..8]);
+    assert_eq!(search.next(mid, 2).unwrap(), all[8..10]);
+    assert_eq!(search.previous(mid, 30).unwrap().len(), 30);
+    // Mercury last crossed the Sun, from the Earth, in 2019 and 2016.
+    let transits = TransitSearch::new(&eph, Perspective::Geocentric).unwrap();
+    let last = transits.previous(&[Body::Mercury, Body::Venus], 2_461_402.5, 2, 2_461_402.5 - 36_525.0).unwrap();
+    assert_eq!(last.len(), 2);
+    assert!((last[0].greatest - 2_457_518.12).abs() < 0.1 && (last[1].greatest - 2_458_799.14).abs() < 0.1, "{last:?}");
+    // No further back than asked.
+    assert!(transits.previous(&[Body::Venus], 2_461_402.5, 2, 2_461_402.5 - 3_652.5).unwrap().is_empty());
+}
