@@ -14,7 +14,7 @@
 //!   became exact and left it. This part is specific to this crate's ephemeris and cannot
 //!   itself move into `aspect360`, which knows nothing of bodies or time.
 
-use aspect360::{Aspect360, ToRing360};
+use aspect360::{Aspect360, Ring360, ToRing360};
 pub use aspect360::{AspectOrb, AspectResult};
 
 use crate::body::Body;
@@ -115,7 +115,18 @@ pub fn separation(lng_a: f64, lng_b: f64) -> f64 {
 /// so that 100° is 140° in the 5th. The first harmonic is the chart as it is.
 #[inline]
 pub fn harmonic_longitude(lng: f64, harmonic: f64) -> f64 {
-    if harmonic == 1.0 { lng } else { lng.to_360().multiply(harmonic).degrees() }
+    if harmonic == 1.0 { lng } else { harmonic_ring(lng, harmonic).degrees() }
+}
+
+/// A longitude carried into a harmonic and kept whole: the longitude, taken within the
+/// circle, times the harmonic. [`degrees`](Ring360::degrees) is where it stands in the
+/// harmonic chart, as [`harmonic_longitude`] gives it, and
+/// [`rotations`](Ring360::rotations) how many times it has gone round to get there: 100°
+/// in the 5th harmonic is 500°, which is 140° after one rotation. The harmonic need not be
+/// a whole number.
+#[inline]
+pub fn harmonic_ring(lng: f64, harmonic: f64) -> Ring360 {
+    Ring360(lng.to_360().degrees()).multiply(harmonic)
 }
 
 /// All aspects from `targets` that the two longitudes make, in the order of `targets`.

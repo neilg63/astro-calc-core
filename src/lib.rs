@@ -49,8 +49,9 @@ pub mod transposed;
 
 pub use aspects::{
     AspectOrb, AspectPeriod, AspectResult, BodyAspect, ChartKind, ChartSubject, ProgressionOptions, TROPICAL_YEAR, YearLength, aspect_orb,
-    aspect_orbs, aspects_between, best_aspect, harmonic_longitude, match_aspects, separation,
+    aspect_orbs, aspects_between, best_aspect, harmonic_longitude, harmonic_ring, match_aspects, separation,
 };
+pub use aspect360::Ring360;
 pub use ayanamsha::{Ayanamsha, to_sidereal};
 pub use bulk::{AspectCriteria, AspectHit, AspectMatch, AspectMatches, BulkCharts, ChartInput, ChartOptions, KeyedChart, KeyedError};
 pub use body::{Body, BodyKind, Catalog, SourceTag, parse_body_list, parse_body_list_for};

@@ -84,9 +84,9 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
 name = "aspect360"
-version = "0.1.9"
+version = "0.1.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "533229f92c2d169df593d08a3a82d5fa3cf5fb3a4227b3763e26bf06c95662a5"
+checksum = "b0634fe606b3c11694be6840d9c6a961880506c6e21a5a5d89a77c1300175fa9"
 dependencies = [
  "ring360",
 ]
@@ -124,7 +124,7 @@ dependencies = [
 
 [[package]]
 name = "astro-calc-core"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "aspect360",
  "chrono",
@@ -714,9 +714,9 @@ dependencies = [
 
 [[package]]
 name = "ring360"
-version = "0.2.15"
+version = "0.2.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7f50964a764c83bd2a5349acc9a0efdd41560a1fb1d653adba7d1782f73f163"
+checksum = "85a6fc7d6cc5a9a27c7c7753af7e808c9fa832ded9a9d0efdbf1e61dab64fb12"
 
 [[package]]
 name = "rustix"

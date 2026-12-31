@@ -212,3 +212,18 @@ fn a_year_of_progression_has_a_name_or_a_number_of_days() {
     assert_eq!((YearLength::Julian.key(), YearLength::Days(360.0).key()), (Some("julian"), None));
     assert_eq!(ProgressionOptions::default().with_year(YearLength::Julian).year_days, 365.25);
 }
+
+#[test]
+fn a_harmonic_keeps_its_rotations() {
+    use astro_calc_core::{harmonic_longitude, harmonic_ring};
+    // 100° in the 5th harmonic is 500°: 140° after one rotation.
+    let fifth = harmonic_ring(100.0, 5.0);
+    assert_eq!((fifth.value(), fifth.degrees(), fifth.rotations()), (500.0, 140.0, 1));
+    assert_eq!(harmonic_longitude(100.0, 5.0), 140.0);
+    // A harmonic need not be whole.
+    let part = harmonic_ring(300.0, 2.5);
+    assert_eq!((part.degrees(), part.rotations()), (30.0, 2));
+    // The longitude is taken within the circle first, and the first harmonic turns nothing.
+    assert_eq!(harmonic_ring(460.0, 5.0).as_tuple(), (140.0, 1));
+    assert_eq!(harmonic_ring(359.0, 1.0).as_tuple(), (359.0, 0));
+}
