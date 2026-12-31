@@ -471,7 +471,7 @@ built-in series instead of failing, and the result reports `CalcEngine::Analytic
 `Ephemeris::analytic()` builds an ephemeris with no files at all, which suits WebAssembly.
 
 ```toml
-astro-calc-core = { version = "0.1", features = ["analytic"] }
+astro-calc-core = { version = "0.3", features = ["analytic"] }
 ```
 
 - **Covered:** the Sun and Mercury to Neptune from the VSOP87 theory, and the Moon from the
